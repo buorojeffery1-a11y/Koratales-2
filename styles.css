@@ -153,3 +153,16 @@ th{color:var(--muted);font-weight:600;font-size:.8rem;text-transform:uppercase;l
 :root[data-mode="author"] .sidebar .btn.ghost:hover,:root[data-mode="admin"] .sidebar .btn.ghost:hover{background:#ffffff1a}
 :root[data-mode="author"] .seg,:root[data-mode="admin"] .seg{background:#ffffff1a}
 :root[data-mode="author"] .seg button.on,:root[data-mode="admin"] .seg button.on{background:#fff;color:#0b3d38}
+
+/* sign-up step 1: reader or author */
+.pick{display:grid;gap:14px;margin-top:18px}
+@media (min-width:560px){.pick{grid-template-columns:1fr 1fr}}
+.pick-card{display:flex;flex-direction:column;gap:8px;padding:18px;border-radius:var(--radius);border:1.5px solid var(--line);background:#fffefb;color:var(--ink)}
+.pick-card:hover{border-color:var(--teal);text-decoration:none;background:var(--teal-l)}
+.pick-card b{font-size:1.15rem}
+.pick-card span{color:var(--muted);font-size:.92rem}
+.pick-card em{font-style:normal;font-weight:700;color:var(--teal);margin-top:auto}
+.pick-card.author{background:#0b3d38;border-color:#0b3d38;color:#fff}
+.pick-card.author span{color:#bfe0da}
+.pick-card.author em{color:#fff}
+.pick-card.author:hover{background:#0f4e47}

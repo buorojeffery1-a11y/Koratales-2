@@ -111,7 +111,7 @@ async function loadUser() {
 const MODE_LABEL = { reader: "Reader", author: "Author", admin: "Admin" };
 function availableModes() {
   const m = ["reader"];
-  if (S.user && (S.author || S.user.user_metadata?.account_type === "author")) m.push("author");
+  if (S.user && S.profile?.account_type === "author") m.push("author");
   if (S.staff) m.push("admin");
   return m;
 }
@@ -149,7 +149,6 @@ function renderChrome() {
     if (S.user) links.push(["#/library", "My library"]);
     links.push(["#/plans", "Plans"]);
     if (S.user) links.push(["#/pubby", "PUBBY (AI helper)"]);
-    if (S.user && !avail.includes("author")) links.push(["#/author", "Become an author"]);
   }
   $("#nav").innerHTML = links.map(([h, t]) => `<a href="${h}" class="${here === h || (h !== "#/" && here.startsWith(h + "/")) ? "active" : ""}">${t}</a>`).join("");
   const tag = S.mode === "reader" ? "" : (S.mode === "author" ? "Author studio" : "Admin");
@@ -219,6 +218,10 @@ async function route() {
   renderChrome();
   try {
     const name = p[0] || "home";
+    if (["author", "newbook", "editbook"].includes(name) && S.user && S.profile && S.profile.account_type !== "author") {
+      view.innerHTML = `<div class="card-box" style="max-width:520px;margin:30px auto"><h2>The author studio is for author accounts</h2><p class="muted">You signed up as a reader, so this area isn't part of your account. Readers can browse, buy and read books. If you want to publish books, create a separate account and choose "Publish books" when you sign up.</p><a class="btn" href="#/">Back to books</a></div>`;
+      return;
+    }
     const v = Object.hasOwn(VIEWS, name) ? VIEWS[name] : VIEWS.notfound;
     await v(p.slice(1), q, () => token === routeToken);
   } catch (e) {
@@ -427,12 +430,22 @@ VIEWS.login = async (_p, q) => {
   const mode = q.get("mode") === "signup" || location.hash.includes("signup") ? "signup" : "login";
   const ref = q.get("ref") || sessionStorage.getItem("kt_ref") || "";
   if (q.get("ref")) sessionStorage.setItem("kt_ref", q.get("ref"));
+  const acctType = q.get("as") === "author" ? "author" : q.get("as") === "reader" ? "reader" : null;
+  const refQ = ref ? "&ref=" + encodeURIComponent(ref) : "";
+  if (mode === "signup" && !acctType) {
+    view.innerHTML = `<div style="max-width:520px;margin:20px auto"><h1>Join KoraTales</h1><p class="muted">Choose how you will use KoraTales. This decides what your account can do, so pick the one that fits you.</p>
+      <div class="pick">
+        <a class="pick-card" href="#/login?mode=signup&as=reader${refQ}"><b>I'm a reader</b><span>Browse, buy and read e-books and audiobooks. Subscribe to Reader Plus to read more.</span><em>Create a reader account</em></a>
+        <a class="pick-card author" href="#/login?mode=signup&as=author${refQ}"><b>I'm an author</b><span>Publish and sell your books, keep 80% of every sale and get paid weekly. You can also buy and read other authors' books.</span><em>Create an author account</em></a>
+      </div>
+      <p class="center muted" style="text-align:center;margin-top:18px">Already have an account? <a href="#/login">Log in</a></p></div>`;
+    return;
+  }
   view.innerHTML = `<div style="max-width:420px;margin:20px auto">
-    <h1>${mode === "signup" ? "Create your account" : "Welcome back"}</h1>
+    <h1>${mode === "signup" ? (acctType === "author" ? "Create your author account" : "Create your reader account") : "Welcome back"}</h1>
+    ${mode === "signup" ? `<p class="small muted" style="margin-top:-6px">${acctType === "author" ? "You will get the author studio, and you can also buy and read books." : "You will be able to browse, buy and read books."} <a href="#/login?mode=signup${refQ}">Change</a></p>` : ""}
     <form id="af" class="card-box">
-      ${mode === "signup" ? `<label>I want to</label>
-      <div class="roles"><label class="role"><input type="radio" name="atype" value="reader" checked><span><b>Read books</b><small>Buy, subscribe and read</small></span></label><label class="role"><input type="radio" name="atype" value="author"><span><b>Publish books</b><small>Sell e-books and audiobooks. Keep 80%.</small></span></label></div>
-      <label>Your name</label><input id="an" required maxlength="80" autocomplete="name">
+      ${mode === "signup" ? `<label>Your name</label><input id="an" required maxlength="80" autocomplete="name">
       <label>Country</label><select id="ac"><option value="NG">Nigeria (pay in ₦)</option><option value="OTHER">Other country (pay in $)</option></select>` : ""}
       <label>Email</label><input id="ae" type="email" required autocomplete="email">
       <label>Password</label><input id="ap" type="password" required minlength="8" autocomplete="${mode === "signup" ? "new-password" : "current-password"}">
@@ -447,7 +460,7 @@ VIEWS.login = async (_p, q) => {
       if (mode === "signup") {
         const { data, error } = await sb.auth.signUp({
           email, password,
-          options: { data: { full_name: $("#an").value.trim(), country: $("#ac").value, account_type: ($("input[name=atype]:checked")?.value === "author" ? "author" : "reader"), ...(ref ? { ref } : {}) }, emailRedirectTo: location.origin + location.pathname },
+          options: { data: { full_name: $("#an").value.trim(), country: $("#ac").value, account_type: acctType, ...(ref ? { ref } : {}) }, emailRedirectTo: location.origin + location.pathname },
         });
         if (error) throw error;
         if (!data.session) { view.innerHTML = `<div class="card-box" style="max-width:460px;margin:30px auto"><h2>Check your email</h2><p>We sent a confirmation link to <b>${esc(email)}</b>. Open it, then come back and log in.</p></div>`; return; }
@@ -498,7 +511,7 @@ VIEWS.account = async () => {
     <div style="margin-top:14px"><button class="btn">Save</button></div></form>
   <div class="card-box" style="max-width:520px"><h3>Reader credit: ${usd(credit)}</h3><p class="muted small">Credit can only be used to buy books.</p>
     <h3>Invite a friend</h3><p class="small muted">You earn $1 of credit when a friend you invite buys a book.</p><input readonly value="${esc(link)}" onclick="this.select()"></div>
-  ${S.user.email ? `<p class="muted small">Signed in as ${esc(S.user.email)}</p>` : ""}<p><button class="btn ghost" data-logout>Log out</button></p>${footerHTML()}`;
+  ${S.user.email ? `<p class="muted small">Signed in as ${esc(S.user.email)} · ${S.profile?.account_type === "author" ? "Author account" : "Reader account"}</p>` : ""}<p><button class="btn ghost" data-logout>Log out</button></p>${footerHTML()}`;
   $("#pf").addEventListener("submit", (e) => {
     e.preventDefault();
     busy($("button", e.target), async () => {
@@ -514,12 +527,14 @@ VIEWS.plans = async () => {
   const s = S.settings, ngn = cur() === "NGN";
   const rp = ngn ? "₦" + Number(s.reader_plus_ngn || 7000).toLocaleString() : "$" + Number(s.reader_plus_usd || 7.99).toFixed(2);
   const ap = ngn ? "₦" + Number(s.author_plus_ngn || 13000).toLocaleString() : "$" + Number(s.author_plus_usd || 14.99).toFixed(2);
-  view.innerHTML = `<h1>Plans</h1><p class="muted">Start free. Upgrade when you want more.</p>
-  <div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">
-    <div class="card-box"><h2>Free reader</h2><p class="price">Free</p><ul><li>Buy any book you like</li><li>Free samples</li><li>${s.bookfinder_daily_free || 3} Book-Finder searches a day</li></ul></div>
-    <div class="card-box"><h2>Reader Plus</h2><p class="price">${rp}<span class="muted small"> /month</span></p><ul><li>Read any book on KoraTales</li><li>Buy a book to own it</li><li>${s.bookfinder_daily_paid || 20} Book-Finder searches a day</li><li>PUBBY AI assistant</li></ul>${S.paidReader ? `<span class="badge ok">Active</span>` : `<button class="btn" data-plan="reader_plus">Subscribe</button>`}</div>
-    <div class="card-box"><h2>Paid Author</h2><p class="price">${ap}<span class="muted small"> /month</span></p><ul><li>Free promotion (Home and Trending)</li><li>PUBBY AI assistant</li><li>Same 80% royalty as free authors</li></ul><button class="btn" data-plan="paid_author">Subscribe</button></div>
-  </div><p class="small muted">Free authors also keep 80% of every sale and are paid weekly. Subscriptions last 30 days per payment.</p>${footerHTML()}`;
+  const showReader = S.mode !== "author", showAuthor = S.mode === "author" || !S.user;
+  const readerCards = `<div class="card-box"><h2>Free reader</h2><p class="price">Free</p><ul><li>Buy any book you like</li><li>Free samples</li><li>${s.bookfinder_daily_free || 3} Book-Finder searches a day</li></ul></div>
+    <div class="card-box"><h2>Reader Plus</h2><p class="price">${rp}<span class="muted small"> /month</span></p><ul><li>Read any book on KoraTales</li><li>Buy a book to own it</li><li>${s.bookfinder_daily_paid || 20} Book-Finder searches a day</li><li>PUBBY AI assistant</li></ul>${S.paidReader ? `<span class="badge ok">Active</span>` : `<button class="btn" data-plan="reader_plus">Subscribe</button>`}</div>`;
+  const authorCards = `<div class="card-box"><h2>Free author</h2><p class="price">Free</p><ul><li>Publish e-books and audiobooks</li><li>Keep 80% of every sale</li><li>Weekly payouts</li></ul></div>
+    <div class="card-box"><h2>Paid Author</h2><p class="price">${ap}<span class="muted small"> /month</span></p><ul><li>Free promotion (Home and Trending)</li><li>PUBBY AI assistant</li><li>Same 80% royalty as free authors</li></ul>${S.admin || S.profile?.account_type === "author" || !S.user ? `<button class="btn" data-plan="paid_author">Subscribe</button>` : ""}</div>`;
+  view.innerHTML = `<h1>${S.mode === "author" ? "Author plans" : "Plans"}</h1><p class="muted">Start free. Upgrade when you want more.</p>
+  <div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">${showReader ? readerCards : ""}${showAuthor ? authorCards : ""}</div>
+  <p class="small muted">${S.mode === "author" ? "Free authors also keep 80% of every sale and are paid weekly. " : ""}Subscriptions last 30 days per payment.</p>${footerHTML()}`;
   $$("[data-plan]", view).forEach((b) => b.addEventListener("click", () => {
     if (!requireAuth()) return;
     busy(b, async () => {
