@@ -11,7 +11,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const view = $("#view");
-const S = { user: null, profile: null, author: null, staff: false, admin: false, settings: {}, rate: 1400, paidReader: false };
+const S = { user: null, profile: null, author: null, staff: false, admin: false, settings: {}, rate: 1400, paidReader: false, mode: "reader" };
 
 function toast(msg, kind = "") {
   const el = document.createElement("div");
@@ -88,6 +88,7 @@ async function loadUser() {
   S.user = session?.user ?? null;
   S.profile = S.author = null;
   S.staff = S.admin = S.paidReader = false;
+  S.mode = "reader";
   if (!S.user) return renderChrome();
   const uid = S.user.id;
   const [p, a, st, ad, pr] = await Promise.all([
@@ -98,6 +99,7 @@ async function loadUser() {
     sb.rpc("is_paid_reader", { _user_id: uid }),
   ]);
   S.profile = p.data; S.author = a.data; S.staff = !!st.data; S.admin = !!ad.data; S.paidReader = !!pr.data;
+  S.mode = pickMode();
   const metaCountry = S.user.user_metadata?.country;
   if (S.profile && !S.profile.country && metaCountry) {
     await sb.from("profiles").update({ country: metaCountry }).eq("id", uid);
@@ -105,16 +107,56 @@ async function loadUser() {
   }
   renderChrome();
 }
+/* ---------- modes: reader / author studio / admin ---------- */
+const MODE_LABEL = { reader: "Reader", author: "Author", admin: "Admin" };
+function availableModes() {
+  const m = ["reader"];
+  if (S.user && (S.author || S.user.user_metadata?.account_type === "author")) m.push("author");
+  if (S.staff) m.push("admin");
+  return m;
+}
+function pickMode() {
+  const avail = availableModes();
+  let saved = null;
+  try { saved = localStorage.getItem("kt_mode:" + S.user?.id); } catch { /* ignore */ }
+  if (saved && avail.includes(saved)) return saved;
+  if (S.staff) return "admin";
+  return avail.includes("author") ? "author" : "reader";
+}
+function modeHome(m = S.mode) { return m === "admin" ? "#/admin" : m === "author" ? "#/author" : "#/"; }
+document.addEventListener("click", (e) => {
+  const b = e.target.closest?.("[data-mode-btn]"); if (!b) return;
+  const m = b.dataset.modeBtn;
+  if (!availableModes().includes(m)) return;
+  S.mode = m;
+  try { localStorage.setItem("kt_mode:" + S.user.id, m); } catch { /* ignore */ }
+  const target = modeHome(m);
+  if (location.hash === target || (target === "#/" && !location.hash)) route(); else location.hash = target;
+});
 function renderChrome() {
   const here = location.hash.split("?")[0] || "#/";
-  const links = [["#/", "Home"], ["#/browse", "Browse"], ["#/trending", "Trending"], ["#/plans", "Plans"]];
-  if (S.user) links.splice(3, 0, ["#/library", "My library"]);
-  if (S.user) links.push(["#/pubby", "PUBBY (AI helper)"]);
-  if (S.user) links.push(["#/author", S.author ? "Author dashboard" : "Become an author"]);
-  if (S.staff) links.push(["#/admin", "Admin"], ["#/staff", "Admin tools"]);
+  document.documentElement.dataset.mode = S.mode;
+  const avail = availableModes();
+  let links;
+  if (S.mode === "admin") {
+    links = [["#/admin", "Admin overview"], ["#/staff", "Reports, promos, settings"], ["#/browse", "View the store"], ["#/", "Home page"]];
+  } else if (S.mode === "author") {
+    links = [["#/author", S.author ? "Author dashboard" : "Set up author profile"]];
+    if (S.author) links.push(["#/author/new", "Add a book"]);
+    links.push(["#/plans", "Author plans"], ["#/pubby", "PUBBY (AI helper)"], ["#/browse", "View the store"], ["#/trending", "Trending"]);
+  } else {
+    links = [["#/", "Home"], ["#/browse", "Browse"], ["#/trending", "Trending"]];
+    if (S.user) links.push(["#/library", "My library"]);
+    links.push(["#/plans", "Plans"]);
+    if (S.user) links.push(["#/pubby", "PUBBY (AI helper)"]);
+    if (S.user && !avail.includes("author")) links.push(["#/author", "Become an author"]);
+  }
   $("#nav").innerHTML = links.map(([h, t]) => `<a href="${h}" class="${here === h || (h !== "#/" && here.startsWith(h + "/")) ? "active" : ""}">${t}</a>`).join("");
+  const tag = S.mode === "reader" ? "" : (S.mode === "author" ? "Author studio" : "Admin");
+  $("#modeTag").textContent = tag; $("#sideTag").textContent = tag;
   $("#side-bottom").innerHTML = S.user
-    ? `<div class="small muted" style="word-break:break-all">${esc(S.profile?.display_name || S.user.email)}</div>
+    ? `${avail.length > 1 ? `<div class="seg" role="group" aria-label="Switch view">${avail.map((m) => `<button data-mode-btn="${m}" class="${m === S.mode ? "on" : ""}">${MODE_LABEL[m]}</button>`).join("")}</div>` : ""}
+       <div class="small muted" style="word-break:break-all">${esc(S.profile?.display_name || S.user.email)}</div>
        <div class="row" style="margin-top:8px"><a class="btn ghost sm" href="#/account">Account</a><button class="btn ghost sm" id="logout" data-logout>Log out</button></div>`
     : `<a class="btn" style="width:100%" href="#/login">Log in / Sign up</a>`;
 }
@@ -122,7 +164,8 @@ async function doLogout() {
   try { await Promise.race([sb.auth.signOut(), new Promise((r) => setTimeout(r, 3000))]); } catch { /* ignore */ }
   try { await sb.auth.signOut({ scope: "local" }); } catch { /* ignore */ }
   try { Object.keys(localStorage).filter((k) => k.startsWith("sb-")).forEach((k) => localStorage.removeItem(k)); } catch { /* ignore */ }
-  S.user = null; S.profile = S.author = null; S.staff = S.admin = S.paidReader = false;
+  S.user = null; S.profile = S.author = null; S.staff = S.admin = S.paidReader = false; S.mode = "reader";
+  renderChrome();
   closeNav();
   toast("Logged out", "ok");
   if (location.hash === "#/" || location.hash === "") route(); else location.hash = "#/";
@@ -387,7 +430,9 @@ VIEWS.login = async (_p, q) => {
   view.innerHTML = `<div style="max-width:420px;margin:20px auto">
     <h1>${mode === "signup" ? "Create your account" : "Welcome back"}</h1>
     <form id="af" class="card-box">
-      ${mode === "signup" ? `<label>Your name</label><input id="an" required maxlength="80" autocomplete="name">
+      ${mode === "signup" ? `<label>I want to</label>
+      <div class="roles"><label class="role"><input type="radio" name="atype" value="reader" checked><span><b>Read books</b><small>Buy, subscribe and read</small></span></label><label class="role"><input type="radio" name="atype" value="author"><span><b>Publish books</b><small>Sell e-books and audiobooks. Keep 80%.</small></span></label></div>
+      <label>Your name</label><input id="an" required maxlength="80" autocomplete="name">
       <label>Country</label><select id="ac"><option value="NG">Nigeria (pay in ₦)</option><option value="OTHER">Other country (pay in $)</option></select>` : ""}
       <label>Email</label><input id="ae" type="email" required autocomplete="email">
       <label>Password</label><input id="ap" type="password" required minlength="8" autocomplete="${mode === "signup" ? "new-password" : "current-password"}">
@@ -402,7 +447,7 @@ VIEWS.login = async (_p, q) => {
       if (mode === "signup") {
         const { data, error } = await sb.auth.signUp({
           email, password,
-          options: { data: { full_name: $("#an").value.trim(), country: $("#ac").value, ...(ref ? { ref } : {}) }, emailRedirectTo: location.origin + location.pathname },
+          options: { data: { full_name: $("#an").value.trim(), country: $("#ac").value, account_type: ($("input[name=atype]:checked")?.value === "author" ? "author" : "reader"), ...(ref ? { ref } : {}) }, emailRedirectTo: location.origin + location.pathname },
         });
         if (error) throw error;
         if (!data.session) { view.innerHTML = `<div class="card-box" style="max-width:460px;margin:30px auto"><h2>Check your email</h2><p>We sent a confirmation link to <b>${esc(email)}</b>. Open it, then come back and log in.</p></div>`; return; }
@@ -411,7 +456,8 @@ VIEWS.login = async (_p, q) => {
         if (error) throw error;
       }
       const after = sessionStorage.getItem("kt_after"); sessionStorage.removeItem("kt_after");
-      location.hash = after && after !== "#/login" ? after : "#/";
+      await loadUser();
+      location.hash = after && after !== "#/login" ? after : modeHome();
     });
   });
   $("#forgot")?.addEventListener("click", async (e) => {
@@ -568,7 +614,7 @@ VIEWS.read = async ([id], _q, alive) => {
 VIEWS.author = async ([sub, bid]) => {
   if (!requireAuth()) return;
   if (!S.author) {
-    view.innerHTML = `<h1>Become an author</h1><p class="muted">Publish your books on KoraTales and keep 80% of every sale. Authors are paid weekly.</p>
+    view.innerHTML = `<h1>${S.mode === "author" ? "Set up your author profile" : "Become an author"}</h1><p class="muted">Publish your books on KoraTales and keep 80% of every sale. Authors are paid weekly.</p>
     <form id="apf" class="card-box" style="max-width:520px"><label>Pen name</label><input id="pen" required maxlength="80"><label>Short bio</label><textarea id="bio" maxlength="800"></textarea>
     <p class="small muted">By continuing you agree to the <a href="#/legal/authors">Author Agreement</a>. Authors who break the rules get up to three strikes.</p><button class="btn">Create author profile</button></form>`;
     $("#apf").addEventListener("submit", (e) => {

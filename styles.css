@@ -110,3 +110,46 @@ th{color:var(--muted);font-weight:600;font-size:.8rem;text-transform:uppercase;l
 .bubble.assistant{align-self:flex-start;background:var(--bg);border:1px solid var(--line);border-bottom-left-radius:4px}
 
 .nl{margin-top:36px;padding:16px;border-radius:var(--radius);background:var(--teal-l);text-align:center}.nl .row{justify-content:center;margin-top:8px;flex-wrap:nowrap}.nl input{max-width:260px}.nl+.footer{margin-top:18px}
+
+/* sign-up: choose reader or author */
+.roles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media (max-width:440px){.roles{grid-template-columns:1fr}}
+.role{margin:0;display:flex;gap:8px;align-items:flex-start;border:1.5px solid var(--line);border-radius:12px;padding:12px;cursor:pointer;background:#fffefb;font-weight:500}
+.role input{width:auto;margin-top:4px}
+.role small{display:block;color:var(--muted);font-weight:400;font-size:.8rem}
+.role:has(input:checked){border-color:var(--teal);background:var(--teal-l)}
+
+/* mode switch + tag */
+.seg{display:flex;gap:4px;background:#0f766e1a;padding:3px;border-radius:10px;margin-bottom:10px}
+.seg button{flex:1;border:0;background:transparent;color:inherit;font:inherit;font-size:.8rem;font-weight:700;padding:6px 4px;border-radius:8px;cursor:pointer}
+.seg button.on{background:var(--teal);color:#fff}
+.mode-tag{font-size:.68rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;padding:3px 9px;border-radius:999px;width:fit-content}
+.mode-tag:empty{display:none}
+.mode-tag.side{margin:0 20px 6px}
+
+/* AUTHOR STUDIO: cool milky page, deep teal sidebar */
+:root[data-mode="author"]{--bg:#f6faf8;--panel:#ecf3f0;--line:#d9e5e0;--teal-l:#d7ece6}
+:root[data-mode="author"] .mode-tag{background:#d7ece6;color:#0b5a54}
+:root[data-mode="author"] .sidebar,:root[data-mode="author"] .topbar{background:#0b3d38;border-color:#0b3d38;color:#e6f3f0}
+:root[data-mode="author"] .brand{color:#fff}
+:root[data-mode="author"] #nav a{color:#cfe7e2}
+:root[data-mode="author"] #nav a:hover,:root[data-mode="author"] #nav a.active{background:#145a53;color:#fff}
+:root[data-mode="author"] .side-bottom{border-top-color:#1b5d56}
+:root[data-mode="author"] .side-bottom .muted{color:#a9cfc9}
+
+/* ADMIN: graphite sidebar, amber tag */
+:root[data-mode="admin"]{--bg:#f4f6f7;--panel:#e9edef;--line:#d8dee1;--teal-l:#e0eceb}
+:root[data-mode="admin"] .mode-tag{background:#f59e0b;color:#1f2937}
+:root[data-mode="admin"] .sidebar,:root[data-mode="admin"] .topbar{background:#1f2933;border-color:#1f2933;color:#e5e9ec}
+:root[data-mode="admin"] .brand{color:#fff}
+:root[data-mode="admin"] #nav a{color:#cdd5da}
+:root[data-mode="admin"] #nav a:hover,:root[data-mode="admin"] #nav a.active{background:#3a4753;color:#fff}
+:root[data-mode="admin"] .side-bottom{border-top-color:#364350}
+:root[data-mode="admin"] .side-bottom .muted{color:#9fadb7}
+
+/* shared rules for the dark sidebars */
+:root[data-mode="author"] .icon-btn,:root[data-mode="admin"] .icon-btn{color:#fff}
+:root[data-mode="author"] .sidebar .btn.ghost,:root[data-mode="admin"] .sidebar .btn.ghost{color:#fff;border-color:#ffffff66}
+:root[data-mode="author"] .sidebar .btn.ghost:hover,:root[data-mode="admin"] .sidebar .btn.ghost:hover{background:#ffffff1a}
+:root[data-mode="author"] .seg,:root[data-mode="admin"] .seg{background:#ffffff1a}
+:root[data-mode="author"] .seg button.on,:root[data-mode="admin"] .seg button.on{background:#fff;color:#0b3d38}
