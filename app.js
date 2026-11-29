@@ -30,14 +30,44 @@ async function busy(btn, fn) {
   catch (e) { toast(errMsg(e), "err"); }
   finally { btn.disabled = false; btn.textContent = label; }
 }
-const cur = () => {
-  const c = (S.profile?.country || "").toLowerCase();
-  return !c || c === "ng" || c === "nigeria" ? "NGN" : "USD";
-};
+/* Countries we know. Charging is always naira (Nigeria) or US dollars (everyone else);
+   other currencies are shown as an approximate price based on the visitor's location. */
+const COUNTRIES = [
+  ["NG", "Nigeria", "NGN", "₦"], ["GH", "Ghana", "GHS", "GH₵"], ["KE", "Kenya", "KES", "KSh"], ["ZA", "South Africa", "ZAR", "R"],
+  ["CI", "Côte d'Ivoire", "XOF", "CFA "], ["GB", "United Kingdom", "GBP", "£"], ["US", "United States", "USD", "$"], ["CA", "Canada", "CAD", "C$"],
+  ["DE", "Germany", "EUR", "€"], ["FR", "France", "EUR", "€"], ["OTHER", "Other country", "USD", "$"],
+];
+const DEFAULT_RATES = { ngn: 1400, ghs: 11, kes: 129, zar: 17.5, xof: 570, gbp: 0.75, eur: 0.86, cad: 1.38 };
+const TZ_COUNTRY = { "Africa/Lagos": "NG", "Africa/Accra": "GH", "Africa/Nairobi": "KE", "Africa/Johannesburg": "ZA", "Africa/Abidjan": "CI", "Europe/London": "GB", "Europe/Berlin": "DE", "Europe/Paris": "FR", "America/Toronto": "CA", "America/Vancouver": "CA" };
+function guessCountry() {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (TZ_COUNTRY[tz]) return TZ_COUNTRY[tz];
+    if (tz?.startsWith("America/")) return "US";
+    const region = (navigator.language || "").split("-")[1]?.toUpperCase();
+    if (region && COUNTRIES.some((c) => c[0] === region)) return region;
+  } catch { /* ignore */ }
+  return "NG";
+}
+const normCountry = (c) => { const u = String(c || "").trim().toUpperCase(); return u === "NIGERIA" ? "NG" : u; };
+const myCountry = () => (S.profile?.country ? normCountry(S.profile.country) : guessCountry());
+/* the currency we actually charge in */
+const cur = () => (myCountry() === "NG" ? "NGN" : "USD");
+const rateOf = (code) => { const v = Number(S.settings["usd_to_" + code.toLowerCase()]); return v > 0 ? v : DEFAULT_RATES[code.toLowerCase()] || 1; };
+/* "≈ GH₵ 62" for visitors whose local currency is neither naira nor dollars */
+function approxLocal(usdAmount) {
+  const c = COUNTRIES.find((x) => x[0] === myCountry());
+  if (!c || c[2] === "USD" || c[2] === "NGN") return "";
+  const v = Number(usdAmount) * rateOf(c[2]);
+  const big = ["KES", "XOF"].includes(c[2]);
+  return "≈ " + c[3] + (big ? Math.round(v).toLocaleString() : v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+}
 const priceOf = (b) =>
   cur() === "NGN"
     ? "₦" + Math.round(b.price_ngn ?? Math.ceil(Number(b.price_usd) * S.rate)).toLocaleString()
     : "$" + Number(b.price_usd).toFixed(2);
+const localNote = (usdAmount) => { const a = approxLocal(usdAmount); return a ? `<div class="small muted">${a} · you pay in US dollars</div>` : ""; };
+const countryOptions = (selected) => COUNTRIES.map(([code, name, ccy]) => `<option value="${code}" ${normCountry(selected) === code ? "selected" : ""}>${name}${ccy === "NGN" ? " (pay in ₦)" : ""}</option>`).join("");
 const usd = (n) => "$" + Number(n || 0).toFixed(2);
 const coverUrl = (p) => (p ? sb.storage.from("covers").getPublicUrl(p).data.publicUrl : null);
 const authorName = (b) => b.author_profiles?.pen_name || "Unknown author";
@@ -364,7 +394,7 @@ VIEWS.book = async ([id]) => {
       ${b.subtitle ? `<p class="muted" style="font-size:1.1rem">${esc(b.subtitle)}</p>` : ""}
       <p>by <b>${esc(authorName(b))}</b> ${b.page_count ? `· ${b.page_count} pages` : ""} ${avg ? `· <span class="stars">★</span> ${avg} (${reviews.length})` : ""}</p>
       <div class="row">${tags.map((t) => `<span class="badge">${esc(t.name)}</span>`).join("")}${b.status !== "approved" ? `<span class="badge warn">${esc(b.status.replace("_", " "))}</span>` : ""}</div>
-      <div class="price">${esc(priceOf(b))}</div>
+      <div class="price">${esc(priceOf(b))}</div>${localNote(b.price_usd)}
       <div class="buybox ${!owns && !mine ? "sticky" : ""}">
         ${mine ? `<div class="note">This is your book.</div><a class="btn ghost" style="margin-top:10px;width:100%" href="#/read/${esc(id)}">${b.format === "audiobook" ? "Open player" : "Open reader"}</a>`
           : owns ? `<a class="btn cta" href="#/read/${esc(id)}">${b.format === "audiobook" ? "Listen now" : "Read now"}</a>`
@@ -446,7 +476,7 @@ VIEWS.login = async (_p, q) => {
     ${mode === "signup" ? `<p class="small muted" style="margin-top:-6px">${acctType === "author" ? "You will get the author studio, and you can also buy and read books." : "You will be able to browse, buy and read books."} <a href="#/login?mode=signup${refQ}">Change</a></p>` : ""}
     <form id="af" class="card-box">
       ${mode === "signup" ? `<label>Your name</label><input id="an" required maxlength="80" autocomplete="name">
-      <label>Country</label><select id="ac"><option value="NG">Nigeria (pay in ₦)</option><option value="OTHER">Other country (pay in $)</option></select>` : ""}
+      <label>Country</label><select id="ac">${countryOptions(guessCountry())}</select>` : ""}
       <label>Email</label><input id="ae" type="email" required autocomplete="email">
       <label>Password</label><input id="ap" type="password" required minlength="8" autocomplete="${mode === "signup" ? "new-password" : "current-password"}">
       <div style="margin-top:16px"><button class="btn" style="width:100%">${mode === "signup" ? "Sign up" : "Log in"}</button></div>
@@ -507,7 +537,7 @@ VIEWS.account = async () => {
   view.innerHTML = `<h1>Your account</h1>
   <form id="pf" class="card-box" style="max-width:520px">
     <label>Name</label><input id="pn" value="${esc(p.display_name)}" maxlength="80">
-    <label>Country</label><select id="pc"><option value="NG" ${cur() === "NGN" ? "selected" : ""}>Nigeria (pay in ₦)</option><option value="OTHER" ${cur() === "USD" ? "selected" : ""}>Other country (pay in $)</option></select>
+    <label>Country</label><select id="pc">${countryOptions(S.profile?.country || guessCountry())}</select>
     <div style="margin-top:14px"><button class="btn">Save</button></div></form>
   <div class="card-box" style="max-width:520px"><h3>Reader credit: ${usd(credit)}</h3><p class="muted small">Credit can only be used to buy books.</p>
     <h3>Invite a friend</h3><p class="small muted">You earn $1 of credit when a friend you invite buys a book.</p><input readonly value="${esc(link)}" onclick="this.select()"></div>
@@ -527,11 +557,13 @@ VIEWS.plans = async () => {
   const s = S.settings, ngn = cur() === "NGN";
   const rp = ngn ? "₦" + Number(s.reader_plus_ngn || 7000).toLocaleString() : "$" + Number(s.reader_plus_usd || 7.99).toFixed(2);
   const ap = ngn ? "₦" + Number(s.author_plus_ngn || 13000).toLocaleString() : "$" + Number(s.author_plus_usd || 14.99).toFixed(2);
+  const rpUsd = Number(s.reader_plus_usd || 7.99), apUsd = Number(s.author_plus_usd || 14.99);
+  const rpNote = ngn ? "" : approxLocal(rpUsd), apNote = ngn ? "" : approxLocal(apUsd);
   const showReader = S.mode !== "author", showAuthor = S.mode === "author" || !S.user;
   const readerCards = `<div class="card-box"><h2>Free reader</h2><p class="price">Free</p><ul><li>Buy any book you like</li><li>Free samples</li><li>${s.bookfinder_daily_free || 3} Book-Finder searches a day</li></ul></div>
-    <div class="card-box"><h2>Reader Plus</h2><p class="price">${rp}<span class="muted small"> /month</span></p><ul><li>Read any book on KoraTales</li><li>Buy a book to own it</li><li>${s.bookfinder_daily_paid || 20} Book-Finder searches a day</li><li>PUBBY AI assistant</li></ul>${S.paidReader ? `<span class="badge ok">Active</span>` : `<button class="btn" data-plan="reader_plus">Subscribe</button>`}</div>`;
+    <div class="card-box"><h2>Reader Plus</h2><p class="price">${rp}<span class="muted small"> /month</span></p>${rpNote ? `<div class="small muted">${rpNote}</div>` : ""}<ul><li>Read any book on KoraTales</li><li>Buy a book to own it</li><li>${s.bookfinder_daily_paid || 20} Book-Finder searches a day</li><li>PUBBY AI assistant</li></ul>${S.paidReader ? `<span class="badge ok">Active</span>` : `<button class="btn" data-plan="reader_plus">Subscribe</button>`}</div>`;
   const authorCards = `<div class="card-box"><h2>Free author</h2><p class="price">Free</p><ul><li>Publish e-books and audiobooks</li><li>Keep 80% of every sale</li><li>Weekly payouts</li></ul></div>
-    <div class="card-box"><h2>Paid Author</h2><p class="price">${ap}<span class="muted small"> /month</span></p><ul><li>Free promotion (Home and Trending)</li><li>PUBBY AI assistant</li><li>Same 80% royalty as free authors</li></ul>${S.admin || S.profile?.account_type === "author" || !S.user ? `<button class="btn" data-plan="paid_author">Subscribe</button>` : ""}</div>`;
+    <div class="card-box"><h2>Paid Author</h2><p class="price">${ap}<span class="muted small"> /month</span></p>${apNote ? `<div class="small muted">${apNote}</div>` : ""}<ul><li>Free promotion (Home and Trending)</li><li>PUBBY AI assistant</li><li>Same 80% royalty as free authors</li></ul>${S.admin || S.profile?.account_type === "author" || !S.user ? `<button class="btn" data-plan="paid_author">Subscribe</button>` : ""}</div>`;
   view.innerHTML = `<h1>${S.mode === "author" ? "Author plans" : "Plans"}</h1><p class="muted">Start free. Upgrade when you want more.</p>
   <div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">${showReader ? readerCards : ""}${showAuthor ? authorCards : ""}</div>
   <p class="small muted">${S.mode === "author" ? "Free authors also keep 80% of every sale and are paid weekly. " : ""}Subscriptions last 30 days per payment.</p>${footerHTML()}`;
@@ -737,7 +769,17 @@ VIEWS.admin = async () => {
   }
   const names = Object.fromEntries((authors.data || []).map((a) => [a.user_id, a.pen_name]));
   const tile = (n, l) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`;
-  view.innerHTML = `<h1>Admin</h1>
+  const todo = [
+    [(review.data || []).length, "books waiting for review"],
+    [(wds.data || []).length, "withdrawals to pay"],
+    [(refunds.data || []).length, "refund requests"],
+    [(appeals.data || []).length, "strike appeals"],
+    [Number(st.open_reports || 0), "open reports (see Admin tools)"],
+  ].filter(([n]) => n > 0);
+  const todoHTML = todo.length
+    ? `<div class="note" style="margin-bottom:16px"><b>Needs your attention</b><br>${todo.map(([n, t]) => `${n} ${t}`).join(" · ")}</div>`
+    : `<div class="note" style="margin-bottom:16px;background:var(--teal-l);border-color:var(--line);color:var(--ink)"><b>All clear.</b> Nothing is waiting for you.</div>`;
+  view.innerHTML = `<h1>Admin</h1>${todoHTML}
   <div class="stats">${tile(st.total_users ?? 0, "Users")}${tile(st.total_authors ?? 0, "Authors")}${tile(st.paid_readers ?? 0, "Paid readers")}${tile(st.paid_authors ?? 0, "Paid authors")}${tile(st.books_approved ?? 0, "Live books")}${tile(st.books_in_review ?? 0, "In review")}${tile(st.sales_count ?? 0, "Sales")}${tile(usd(st.gross_sales_usd), "Gross sales")}${tile(usd(st.platform_share_usd), "KoraTales 20%")}${tile(usd(st.owed_to_authors_usd), "Owed to authors")}${tile(usd(st.pending_withdrawals_usd), "Pending payouts")}${tile(st.open_reports ?? 0, "Open reports")}</div>
   <h2>Books waiting for review</h2>
   ${(review.data || []).length ? (review.data).map((b) => `<div class="card-box"><div class="row spread"><div><b>${esc(b.title)}</b> <span class="muted small">by ${esc(b.author_profiles?.pen_name)} · ${usd(b.price_usd)} · ${b.page_count} pages</span><div class="small">${(b.book_tags || []).map((t) => `<span class="badge">${esc(t.tags?.name)}</span>`).join(" ")}</div></div>

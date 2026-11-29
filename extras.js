@@ -281,7 +281,7 @@ export function registerExtras(ctx) {
     refund_window_days: "Refund window (days)", bookfinder_daily_free: "Book-Finder searches per day (free)", bookfinder_daily_paid: "Book-Finder searches per day (paid)",
     pubby_daily_paid: "PUBBY messages per day (paid)", reader_credit_per_book_usd: "Reader credit per book bought (USD)", referral_reward_usd: "Referral reward (USD)",
     reader_plus_usd: "Reader Plus price (USD)", reader_plus_ngn: "Reader Plus price (NGN)", author_plus_usd: "Paid Author price (USD)", author_plus_ngn: "Paid Author price (NGN)",
-    home_promo_slots: "Home promotion slots", trending_promo_slots: "Trending promotion slots", usd_to_ngn: "Exchange rate (NGN per USD)",
+    home_promo_slots: "Home promotion slots", trending_promo_slots: "Trending promotion slots", usd_to_ngn: "Exchange rate (NGN per USD)", usd_to_ghs: "Display rate: Ghana cedi per USD (approx.)", usd_to_kes: "Display rate: Kenyan shilling per USD (approx.)", usd_to_zar: "Display rate: South African rand per USD (approx.)", usd_to_xof: "Display rate: CFA franc per USD (approx.)", usd_to_gbp: "Display rate: British pound per USD (approx.)", usd_to_eur: "Display rate: euro per USD (approx.)", usd_to_cad: "Display rate: Canadian dollar per USD (approx.)",
   };
   VIEWS.staff = async (_p, q) => {
     if (!requireAuth()) return;
