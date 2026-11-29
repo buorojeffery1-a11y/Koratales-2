@@ -359,11 +359,13 @@ export function registerExtras(ctx) {
   };
 
   /* ---------- Login: Google button ---------- */
+  // Set to true only after Google sign-in is switched on in Supabase (Authentication > Providers > Google)
+  const GOOGLE_ENABLED = false;
   const origLogin = VIEWS.login;
   VIEWS.login = async (...a) => {
     await origLogin(...a);
     const f = $("#af");
-    if (!f || $("#gbtn")) return;
+    if (!GOOGLE_ENABLED || !f || $("#gbtn")) return;
     f.insertAdjacentHTML("afterend", `<button class="btn ghost" id="gbtn" style="width:100%;margin-bottom:14px">Continue with Google</button>`);
     $("#gbtn").addEventListener("click", async () => {
       const { error } = await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: location.origin + location.pathname } });

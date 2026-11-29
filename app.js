@@ -115,10 +115,21 @@ function renderChrome() {
   $("#nav").innerHTML = links.map(([h, t]) => `<a href="${h}" class="${here === h || (h !== "#/" && here.startsWith(h + "/")) ? "active" : ""}">${t}</a>`).join("");
   $("#side-bottom").innerHTML = S.user
     ? `<div class="small muted" style="word-break:break-all">${esc(S.profile?.display_name || S.user.email)}</div>
-       <div class="row" style="margin-top:8px"><a class="btn ghost sm" href="#/account">Account</a><button class="btn ghost sm" id="logout">Log out</button></div>`
+       <div class="row" style="margin-top:8px"><a class="btn ghost sm" href="#/account">Account</a><button class="btn ghost sm" id="logout" data-logout>Log out</button></div>`
     : `<a class="btn" style="width:100%" href="#/login">Log in / Sign up</a>`;
-  $("#logout")?.addEventListener("click", async () => { await sb.auth.signOut(); toast("Logged out"); location.hash = "#/"; });
 }
+async function doLogout() {
+  try { await Promise.race([sb.auth.signOut(), new Promise((r) => setTimeout(r, 3000))]); } catch { /* ignore */ }
+  try { await sb.auth.signOut({ scope: "local" }); } catch { /* ignore */ }
+  try { Object.keys(localStorage).filter((k) => k.startsWith("sb-")).forEach((k) => localStorage.removeItem(k)); } catch { /* ignore */ }
+  S.user = null; S.profile = S.author = null; S.staff = S.admin = S.paidReader = false;
+  closeNav();
+  toast("Logged out", "ok");
+  if (location.hash === "#/" || location.hash === "") route(); else location.hash = "#/";
+}
+document.addEventListener("click", (e) => {
+  if (e.target.closest?.("[data-logout]")) { e.preventDefault(); doLogout(); }
+});
 sb.auth.onAuthStateChange((ev, session) => {
   // only react when the signed-in person actually changes (not on tab refocus or token refresh)
   if (ev === "PASSWORD_RECOVERY") { loadUser().then(() => { if (location.hash !== "#/reset") location.hash = "#/reset"; else route(); }); return; }
@@ -441,7 +452,7 @@ VIEWS.account = async () => {
     <div style="margin-top:14px"><button class="btn">Save</button></div></form>
   <div class="card-box" style="max-width:520px"><h3>Reader credit: ${usd(credit)}</h3><p class="muted small">Credit can only be used to buy books.</p>
     <h3>Invite a friend</h3><p class="small muted">You earn $1 of credit when a friend you invite buys a book.</p><input readonly value="${esc(link)}" onclick="this.select()"></div>
-  ${S.user.email ? `<p class="muted small">Signed in as ${esc(S.user.email)}</p>` : ""}${footerHTML()}`;
+  ${S.user.email ? `<p class="muted small">Signed in as ${esc(S.user.email)}</p>` : ""}<p><button class="btn ghost" data-logout>Log out</button></p>${footerHTML()}`;
   $("#pf").addEventListener("submit", (e) => {
     e.preventDefault();
     busy($("button", e.target), async () => {

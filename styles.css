@@ -1,12 +1,10 @@
 :root{
-  --teal:#0f766e; --teal-d:#0b5a54; --teal-l:#e6f4f2; --ink:#14201f; --muted:#5b6b69;
-  --line:#e3e9e8; --bg:#ffffff; --panel:#f6f9f9; --cta:#ea580c; --cta-d:#c2410c;
+  --teal:#0f766e; --teal-d:#0b5a54; --teal-l:#e2f0ec; --ink:#14201f; --muted:#5b6b69;
+  --line:#e2e6df; --bg:#fcf9f1; --panel:#f4f7f4; --cta:#ea580c; --cta-d:#c2410c;
   --danger:#b91c1c; --ok:#15803d; --radius:14px; --side:264px;
 }
-@media (prefers-color-scheme: dark){
-  :root{ --ink:#e8f0ef; --muted:#9db0ad; --line:#26302f; --bg:#0e1514; --panel:#151e1d; --teal-l:#12302d; --teal:#2dd4bf; --teal-d:#5eead4; }
-}
 *{box-sizing:border-box}
+:root{color-scheme:light}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 a{color:var(--teal);text-decoration:none}
@@ -44,7 +42,7 @@ p{margin:.4em 0 1em}
 .btn.cta:hover{background:var(--cta-d)}
 .btn.danger{background:var(--danger)}
 .btn.sm{padding:7px 12px;font-size:.88rem;border-radius:10px}
-input,select,textarea{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1.5px solid var(--line);border-radius:12px;padding:11px 13px}
+input,select,textarea{width:100%;font:inherit;color:var(--ink);background:#fffefb;border:1.5px solid var(--line);border-radius:12px;padding:11px 13px}
 input:focus,select:focus,textarea:focus{outline:2px solid var(--teal);outline-offset:1px;border-color:transparent}
 textarea{min-height:110px;resize:vertical}
 label{display:block;font-weight:600;font-size:.9rem;margin:14px 0 5px}
@@ -105,7 +103,6 @@ th{color:var(--muted);font-weight:600;font-size:.8rem;text-transform:uppercase;l
 .progress>i{display:block;height:100%;background:var(--teal)}
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px}
 .note{background:#fffbeb;border:1px solid #fde68a;color:#78350f;padding:12px 14px;border-radius:12px;font-size:.92rem}
-@media (prefers-color-scheme: dark){.note{background:#2a2108;border-color:#5b4510;color:#fde68a}}
 [hidden]{display:none !important}
 .chat{display:flex;flex-direction:column;gap:10px;min-height:260px;max-height:55vh;overflow:auto;padding:14px;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius)}
 .bubble{max-width:86%;padding:10px 14px;border-radius:16px;line-height:1.45;word-wrap:break-word}
