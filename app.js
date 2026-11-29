@@ -320,7 +320,7 @@ VIEWS.book = async ([id]) => {
       <div class="row">${tags.map((t) => `<span class="badge">${esc(t.name)}</span>`).join("")}${b.status !== "approved" ? `<span class="badge warn">${esc(b.status.replace("_", " "))}</span>` : ""}</div>
       <div class="price">${esc(priceOf(b))}</div>
       <div class="buybox ${!owns && !mine ? "sticky" : ""}">
-        ${mine ? `<div class="note">This is your book.</div>`
+        ${mine ? `<div class="note">This is your book.</div><a class="btn ghost" style="margin-top:10px;width:100%" href="#/read/${esc(id)}">${b.format === "audiobook" ? "Open player" : "Open reader"}</a>`
           : owns ? `<a class="btn cta" href="#/read/${esc(id)}">${b.format === "audiobook" ? "Listen now" : "Read now"}</a>`
           : b.status !== "approved" ? `<div class="note">Not available yet.</div>`
           : `${credit >= 0.01 ? `<label class="row small" style="margin:0 0 8px;font-weight:500"><input type="checkbox" id="useCredit"> Use my reader credit (${usd(credit)})</label>` : ""}
