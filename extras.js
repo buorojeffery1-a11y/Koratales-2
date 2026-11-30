@@ -80,12 +80,26 @@ export function registerExtras(ctx) {
       x.send(file);
     });
   }
+  /* Resize a cover to a small JPEG so pages load fast (a phone photo can be several MB) */
+  async function shrinkCover(file, maxH = 1100) {
+    try {
+      const bmp = await createImageBitmap(file);
+      const k = Math.min(1, maxH / bmp.height);
+      const w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
+      const c = document.createElement("canvas"); c.width = w; c.height = h;
+      const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); g.drawImage(bmp, 0, 0, w, h);
+      const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.82));
+      if (!blob || blob.size >= file.size) return file;
+      return new File([blob], "cover.jpg", { type: "image/jpeg" });
+    } catch { return file; }
+  }
   const fmtMB = (n) => (n / 1048576).toFixed(n > 10485760 ? 0 : 1) + " MB";
   function progressTracker(total) {
     total = total || 1; let done = 0;
     const wrap = $("#upwrap"), bar = $("#upbar"), txt = $("#uptxt");
     const paint = (cur) => { const v = Math.min(done + cur, total); bar.style.width = (v / total * 100).toFixed(1) + "%"; txt.textContent = `Uploading ${Math.round(v / total * 100)}% (${fmtMB(v)} of ${fmtMB(total)}). Please keep this page open.`; };
     const api = {
+      shrunk(n) { total = Math.max(1, total - n); },
       show() { wrap.hidden = false; $$(".stepnav button").forEach((b) => (b.disabled = true)); paint(0); },
       hide() { wrap.hidden = true; $$(".stepnav button").forEach((b) => (b.disabled = false)); },
       up: async (bucket, path, file, type) => { try { await putFile(bucket, path, file, type, paint); } catch (e) { api.hide(); throw e; } done += file.size; paint(0); },
@@ -140,7 +154,7 @@ export function registerExtras(ctx) {
         <div class="row" id="tg">${(tags || []).map((t) => `<label class="chip" style="margin:0;font-weight:500"><input type="checkbox" value="${t.id}" style="margin-right:6px">${esc(t.name)}</label>`).join("")}</div>
       </section>
       <section class="step" data-step="2" hidden><h2>Book content</h2><p class="sub">Upload your cover and your book file.</p>
-        <label>Cover image (JPG, PNG or WebP, up to 5 MB)</label><input id="cv" type="file" accept="image/jpeg,image/png,image/webp" required>
+        <label>Cover image (JPG, PNG or WebP, up to 10 MB. We make it smaller automatically)</label><input id="cv" type="file" accept="image/jpeg,image/png,image/webp" required>
         <div id="ebookBox"><div class="field-row two"><div><label>Book file (PDF, up to 50 MB)</label><input id="mf" type="file" accept="application/pdf" required></div>
           <div><label>Pages</label><input id="pc" type="number" min="1" required placeholder="Filled in from your PDF"></div></div>
           <label>Free sample (PDF, optional)</label><input id="sf" type="file" accept="application/pdf"></div>
@@ -195,8 +209,9 @@ export function registerExtras(ctx) {
         const prog = progressTracker([$("#cv").files[0], $("#mf").files[0], $("#sf").files[0], ...($("#af").files || []), $("#as").files[0]].filter(Boolean).reduce((a, f) => a + f.size, 0));
         const up = prog.up;
         try {
-        const cvF = $("#cv").files[0];
-        if (cvF.size > 5 * 1048576) throw new Error("Cover is bigger than 5 MB.");
+        let cvF = $("#cv").files[0];
+        if (cvF.size > 10 * 1048576) throw new Error("Cover is bigger than 10 MB.");
+        const cvOrig = cvF.size; cvF = await shrinkCover(cvF); prog.shrunk(cvOrig - cvF.size);
         const ext = (cvF.type.split("/")[1] || "jpg").replace("jpeg", "jpg");
         const mfF = $("#mf").files[0], sfF = $("#sf").files[0];
         const audios = [...($("#af").files || [])].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
@@ -307,9 +322,10 @@ export function registerExtras(ctx) {
         if (b.format === "ebook") upd.page_count = Number($("#pc").value);
         const prog = progressTracker([$("#cv").files[0], $("#mf")?.files[0]].filter(Boolean).reduce((a, f) => a + f.size, 0));
         const up = prog.up; if ($("#cv").files[0] || $("#mf")?.files[0]) prog.show();
-        const cvF = $("#cv").files[0];
+        let cvF = $("#cv").files[0];
         if (cvF) {
-          if (cvF.size > 5 * 1048576) throw new Error("Cover is bigger than 5 MB.");
+          if (cvF.size > 10 * 1048576) throw new Error("Cover is bigger than 10 MB.");
+          const cvOrig = cvF.size; cvF = await shrinkCover(cvF); prog.shrunk(cvOrig - cvF.size);
           const ext = (cvF.type.split("/")[1] || "jpg").replace("jpeg", "jpg");
           const p = `${uid}/${id}/cover-${Date.now()}.${ext}`;
           await up("covers", p, cvF); upd.cover_path = p;
@@ -403,7 +419,7 @@ export function registerExtras(ctx) {
     refund_window_days: "Refund window (days)", bookfinder_daily_free: "Book-Finder searches per day (free)", bookfinder_daily_paid: "Book-Finder searches per day (paid)",
     pubby_daily_paid: "PUBBY messages per day (paid)", reader_credit_per_book_usd: "Reader credit per book bought (USD)", referral_reward_usd: "Referral reward (USD)",
     reader_plus_usd: "Reader Plus price (USD)", reader_plus_ngn: "Reader Plus price (NGN)", author_plus_usd: "Paid Author price (USD)", author_plus_ngn: "Paid Author price (NGN)",
-    home_promo_slots: "Home promotion slots", trending_promo_slots: "Trending promotion slots", usd_to_ngn: "Exchange rate (NGN per USD)", usd_to_ghs: "Display rate: Ghana cedi per USD (approx.)", usd_to_kes: "Display rate: Kenyan shilling per USD (approx.)", usd_to_zar: "Display rate: South African rand per USD (approx.)", usd_to_xof: "Display rate: CFA franc per USD (approx.)", usd_to_gbp: "Display rate: British pound per USD (approx.)", usd_to_eur: "Display rate: euro per USD (approx.)", usd_to_cad: "Display rate: Canadian dollar per USD (approx.)",
+    home_promo_slots: "Home promotion slots", trending_promo_slots: "Trending promotion slots", usd_to_ngn: "Exchange rate (NGN per USD)", usd_to_ghs: "Display rate: Ghana cedi per USD (approx.)", usd_to_ugx: "Display rate: Ugandan shilling per USD (approx.)", usd_to_tzs: "Display rate: Tanzanian shilling per USD (approx.)", usd_to_rwf: "Display rate: Rwandan franc per USD (approx.)", usd_to_egp: "Display rate: Egyptian pound per USD (approx.)", usd_to_xaf: "Display rate: Central African CFA franc per USD (approx.)", usd_to_aud: "Display rate: Australian dollar per USD (approx.)", usd_to_aed: "Display rate: UAE dirham per USD (approx.)", usd_to_inr: "Display rate: Indian rupee per USD (approx.)", usd_to_kes: "Display rate: Kenyan shilling per USD (approx.)", usd_to_zar: "Display rate: South African rand per USD (approx.)", usd_to_xof: "Display rate: CFA franc per USD (approx.)", usd_to_gbp: "Display rate: British pound per USD (approx.)", usd_to_eur: "Display rate: euro per USD (approx.)", usd_to_cad: "Display rate: Canadian dollar per USD (approx.)",
   };
   VIEWS.staff = async (_p, q) => {
     if (!requireAuth()) return;
