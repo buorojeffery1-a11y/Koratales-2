@@ -60,29 +60,104 @@ export function registerExtras(ctx) {
   /* ---------- ADD BOOK (ebook or audiobook, books or stationery) ---------- */
   const audioType = (f) => f.type || (/\.m4a$/i.test(f.name) ? "audio/mp4" : "audio/mpeg");
 
+  /* upload one file with a live progress callback (bytes sent so far) */
+  async function putFile(bucket, path, file, type, onBytes) {
+    const { data } = await sb.auth.getSession();
+    const token = data?.session?.access_token;
+    if (!token) throw new Error("Please sign in again, then retry.");
+    const url = `${sb.supabaseUrl}/storage/v1/object/${bucket}/${path.split("/").map(encodeURIComponent).join("/")}`;
+    await new Promise((resolve, reject) => {
+      const x = new XMLHttpRequest();
+      x.open("POST", url);
+      x.setRequestHeader("Authorization", "Bearer " + token);
+      x.setRequestHeader("apikey", sb.supabaseKey);
+      x.setRequestHeader("x-upsert", "true");
+      x.setRequestHeader("Content-Type", type || file.type || "application/octet-stream");
+      x.upload.onprogress = (e) => { if (e.lengthComputable) onBytes(e.loaded); };
+      x.onload = () => (x.status >= 200 && x.status < 300 ? resolve() : reject(new Error("Upload failed (" + x.status + "). Please try again.")));
+      x.onerror = () => reject(new Error("Upload failed. Check your internet and try again."));
+      x.ontimeout = x.onerror; x.timeout = 20 * 60 * 1000;
+      x.send(file);
+    });
+  }
+  const fmtMB = (n) => (n / 1048576).toFixed(n > 10485760 ? 0 : 1) + " MB";
+  function progressTracker(total) {
+    total = total || 1; let done = 0;
+    const wrap = $("#upwrap"), bar = $("#upbar"), txt = $("#uptxt");
+    const paint = (cur) => { const v = Math.min(done + cur, total); bar.style.width = (v / total * 100).toFixed(1) + "%"; txt.textContent = `Uploading ${Math.round(v / total * 100)}% (${fmtMB(v)} of ${fmtMB(total)}). Please keep this page open.`; };
+    const api = {
+      show() { wrap.hidden = false; $$(".stepnav button").forEach((b) => (b.disabled = true)); paint(0); },
+      hide() { wrap.hidden = true; $$(".stepnav button").forEach((b) => (b.disabled = false)); },
+      up: async (bucket, path, file, type) => { try { await putFile(bucket, path, file, type, paint); } catch (e) { api.hide(); throw e; } done += file.size; paint(0); },
+    };
+    return api;
+  }
+
+  /* ---------- KDP-style step-by-step setup: Details, Content, Pricing, Publish ---------- */
+  const STEP_NAMES = ["Details", "Content", "Pricing", "Publish"];
+  const stepsHead = () => `<ol class="steps" id="steps">${STEP_NAMES.map((n, i) => `<li data-s="${i + 1}"><span>${i + 1}</span>${n}</li>`).join("")}</ol><div class="stepbar"><i id="stbar"></i></div>`;
+  const stepNav = (finalLabel) => `<div class="uploading" id="upwrap" hidden><div class="progress"><i id="upbar" style="width:0"></i></div><div class="small muted" id="uptxt"></div></div><div class="stepnav"><button class="btn ghost" type="button" id="stBack" hidden>Back</button><span style="flex:1"></span><button class="btn ghost" type="button" id="draft">Save as draft</button><button class="btn" type="button" id="stNext">Save and continue</button><button class="btn" id="stFinal" data-mode="in_review" hidden>${finalLabel}</button></div>`;
+  const royalty = () => {
+    const share = Number(S.settings?.author_share_pct ?? 80), v = Number($("#pu")?.value);
+    const el = $("#roy"); if (!el) return;
+    el.textContent = v >= 0.99 ? `You earn about $${(v * share / 100).toFixed(2)} from each sale (${share}%). KoraTales keeps ${100 - share}%.` : `You keep ${share}% of every sale. KoraTales keeps ${100 - share}%.`;
+  };
+  function wireSteps(form, onShow) {
+    const panels = $$(".step", form); let cur = 1;
+    const fields = (n) => $$("input,select,textarea", panels[n - 1]);
+    const show = (n) => {
+      cur = n;
+      panels.forEach((p, i) => (p.hidden = i + 1 !== n));
+      $$("#steps li").forEach((li) => { const k = Number(li.dataset.s); li.classList.toggle("on", k === n); li.classList.toggle("done", k < n); });
+      $("#stbar").style.width = `${(n / panels.length) * 100}%`;
+      $("#stBack").hidden = n === 1; $("#stNext").hidden = n === panels.length; $("#stFinal").hidden = n !== panels.length;
+      onShow?.(n); window.scrollTo(0, 0);
+    };
+    const validStep = (n) => fields(n).every((el) => el.reportValidity());
+    $("#stNext").addEventListener("click", () => { if (validStep(cur)) show(cur + 1); });
+    $("#stBack").addEventListener("click", () => show(cur - 1));
+    $$("#steps li").forEach((li) => li.addEventListener("click", () => { const k = Number(li.dataset.s); if (k < cur) show(k); }));
+    show(1);
+    return {
+      last: () => cur === panels.length, next: () => { if (validStep(cur)) show(cur + 1); },
+      validAll() { for (let n = 1; n <= panels.length; n++) if (!fields(n).every((el) => el.checkValidity())) { show(n); validStep(n); return false; } return true; },
+    };
+  }
+  const summaryOf = (rows) => `<dl class="summary">${rows.filter(([, v]) => v).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`;
+
   VIEWS.newbook = async () => {
     const { data: tags } = await sb.from("tags").select("id,name,kind").order("kind").order("name");
-    view.innerHTML = `<h1>Add a book</h1><p class="muted">Every new book is checked by our team before it goes live.</p>
-    <form id="nb" class="card-box" style="max-width:720px">
-      <div class="field-row two"><div><label>Format</label><select id="fmt"><option value="ebook">E-book (PDF)</option><option value="audiobook">Audiobook (MP3 or M4A)</option></select></div>
-        <div><label>Section</label><select id="sec"><option value="books">Books</option><option value="stationery">Stationery &amp; Printables</option></select></div></div>
-      <p class="small muted">Planners, journals, notebooks and other low-content items belong in Stationery &amp; Printables.</p>
-      <label>Title</label><input id="t" required maxlength="200">
-      <label>Subtitle (optional)</label><input id="st" maxlength="200">
-      <label>Description</label><textarea id="d" maxlength="4000"></textarea>
-      <div class="field-row two"><div><label>Price in USD ($0.99 to $99.99)</label><input id="pu" type="number" step="0.01" min="0.99" max="99.99" required></div>
-        <div><label>Price in naira (optional)</label><input id="pn" type="number" step="1" min="1" placeholder="Auto from the dollar price"></div></div>
-      <label>Genre, tropes and moods (choose up to 6)</label>
-      <div class="row" id="tg">${(tags || []).map((t) => `<label class="chip" style="margin:0;font-weight:500"><input type="checkbox" value="${t.id}" style="margin-right:6px">${esc(t.name)}</label>`).join("")}</div>
-      <label>Cover image (JPG, PNG or WebP, up to 5 MB)</label><input id="cv" type="file" accept="image/jpeg,image/png,image/webp" required>
-      <div id="ebookBox"><div class="field-row two"><div><label>Book file (PDF, up to 50 MB)</label><input id="mf" type="file" accept="application/pdf" required></div>
-        <div><label>Pages</label><input id="pc" type="number" min="1" required placeholder="Filled in from your PDF"></div></div>
-        <label>Free sample (PDF, optional)</label><input id="sf" type="file" accept="application/pdf"></div>
-      <div id="audioBox" hidden><label>Audio chapters (MP3 or M4A, up to 50 MB each, in order)</label><input id="af" type="file" accept="audio/mpeg,audio/mp4,audio/x-m4a,.mp3,.m4a" multiple>
-        <p class="small muted">Files are ordered by file name, so name them 01, 02, 03… Each file becomes one chapter.</p>
-        <label>Free audio sample (optional, up to 20 MB)</label><input id="as" type="file" accept="audio/mpeg,audio/mp4,audio/x-m4a,.mp3,.m4a"></div>
-      <p class="small muted">Your book must be your own work. Unedited AI-generated or copied books are not allowed.</p>
-      <div class="row" style="margin-top:12px"><button class="btn" data-mode="in_review">Submit for review</button><button class="btn ghost" type="button" id="draft">Save as draft</button></div>
+    view.innerHTML = `<div class="page-head"><h1>Create a new title</h1><a class="btn ghost sm" href="#/author">Back to Bookshelf</a></div>
+    <form id="nb" class="card-box" style="max-width:760px">${stepsHead()}
+      <section class="step" data-step="1"><h2>Book details</h2><p class="sub">Tell readers what your book is about. Every new book is checked by our team before it goes live.</p>
+        <div class="field-row two"><div><label>Format</label><select id="fmt"><option value="ebook">E-book (PDF)</option><option value="audiobook">Audiobook (MP3 or M4A)</option></select></div>
+          <div><label>Section</label><select id="sec"><option value="books">Books</option><option value="stationery">Stationery &amp; Printables</option></select></div></div>
+        <p class="small muted">Planners, journals, notebooks and other low-content items belong in Stationery &amp; Printables.</p>
+        <label>Title</label><input id="t" required maxlength="200">
+        <label>Subtitle (optional)</label><input id="st" maxlength="200">
+        <label>Description</label><textarea id="d" maxlength="4000" rows="6"></textarea>
+        <label>Genre, tropes and moods (choose up to 6)</label>
+        <div class="row" id="tg">${(tags || []).map((t) => `<label class="chip" style="margin:0;font-weight:500"><input type="checkbox" value="${t.id}" style="margin-right:6px">${esc(t.name)}</label>`).join("")}</div>
+      </section>
+      <section class="step" data-step="2" hidden><h2>Book content</h2><p class="sub">Upload your cover and your book file.</p>
+        <label>Cover image (JPG, PNG or WebP, up to 5 MB)</label><input id="cv" type="file" accept="image/jpeg,image/png,image/webp" required>
+        <div id="ebookBox"><div class="field-row two"><div><label>Book file (PDF, up to 50 MB)</label><input id="mf" type="file" accept="application/pdf" required></div>
+          <div><label>Pages</label><input id="pc" type="number" min="1" required placeholder="Filled in from your PDF"></div></div>
+          <label>Free sample (PDF, optional)</label><input id="sf" type="file" accept="application/pdf"></div>
+        <div id="audioBox" hidden><label>Audio chapters (MP3 or M4A, up to 50 MB each, in order)</label><input id="af" type="file" accept="audio/mpeg,audio/mp4,audio/x-m4a,.mp3,.m4a" multiple>
+          <p class="small muted">Files are ordered by file name, so name them 01, 02, 03… Each file becomes one chapter.</p>
+          <label>Free audio sample (optional, up to 20 MB)</label><input id="as" type="file" accept="audio/mpeg,audio/mp4,audio/x-m4a,.mp3,.m4a"></div>
+      </section>
+      <section class="step" data-step="3" hidden><h2>Pricing</h2><p class="sub">Set your price. Readers in Nigeria pay in naira, everyone else pays in dollars.</p>
+        <div class="field-row two"><div><label>Price in USD ($0.99 to $99.99)</label><input id="pu" type="number" step="0.01" min="0.99" max="99.99" required></div>
+          <div><label>Price in naira (optional)</label><input id="pn" type="number" step="1" min="1" placeholder="Auto from the dollar price"></div></div>
+        <div class="note" id="roy" style="margin-top:12px"></div>
+      </section>
+      <section class="step" data-step="4" hidden><h2>Review and publish</h2><p class="sub">Check your details. Our team reviews every book, usually within 24 hours.</p>
+        <div id="sum"></div>
+        <label class="check" style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="own" style="width:auto;margin-top:3px"><span class="small">This book is my own work. Unedited AI-generated or copied books are not allowed.</span></label>
+      </section>
+      ${stepNav("Submit for review")}
     </form>`;
     const toggle = () => {
       const audio = $("#fmt").value === "audiobook";
@@ -97,11 +172,29 @@ export function registerExtras(ctx) {
     });
     $("#tg").addEventListener("change", (e) => { if ($$("#tg input:checked").length > 6) { e.target.checked = false; toast("Choose up to 6 tags.", "err"); } });
 
+    const wiz = wireSteps($("#nb"), (n) => {
+      if (n === 3) royalty();
+      if (n === 4) {
+        const audio = $("#fmt").value === "audiobook";
+        $("#sum").innerHTML = summaryOf([
+          ["Title", $("#t").value.trim()], ["Subtitle", $("#st").value.trim()],
+          ["Format", audio ? "Audiobook" : "E-book (PDF)"], ["Section", $("#sec").selectedOptions[0].textContent],
+          ["Categories", $$("#tg input:checked").map((i) => i.parentElement.textContent.trim()).join(", ")],
+          ["Cover", $("#cv").files[0]?.name], [audio ? "Audio files" : "Book file", audio ? `${$("#af").files.length} file(s)` : $("#mf").files[0]?.name],
+          ["Pages", audio ? "" : $("#pc").value], ["Price", `$${$("#pu").value}${$("#pn").value ? ` / ₦${$("#pn").value}` : ""}`],
+        ]);
+      }
+    });
+    $("#pu").addEventListener("input", royalty);
     async function save(btn, submit) {
-      const form = $("#nb");
-      if (!form.reportValidity()) return;
+      if (!wiz.validAll()) return;
+      if (submit && !$("#own").checked) { toast("Please confirm this book is your own work.", "err"); return; }
       await busy(btn, async () => {
         const uid = S.user.id, bookId = crypto.randomUUID(), audio = $("#fmt").value === "audiobook";
+        let created = false;
+        const prog = progressTracker([$("#cv").files[0], $("#mf").files[0], $("#sf").files[0], ...($("#af").files || []), $("#as").files[0]].filter(Boolean).reduce((a, f) => a + f.size, 0));
+        const up = prog.up;
+        try {
         const cvF = $("#cv").files[0];
         if (cvF.size > 5 * 1048576) throw new Error("Cover is bigger than 5 MB.");
         const ext = (cvF.type.split("/")[1] || "jpg").replace("jpeg", "jpg");
@@ -122,7 +215,7 @@ export function registerExtras(ctx) {
           page_count: audio ? null : Number($("#pc").value), format: audio ? "audiobook" : "ebook", section: $("#sec").value, status: "draft",
         });
         if (be) throw be;
-        const up = async (bucket, path, file, type) => { const { error } = await sb.storage.from(bucket).upload(path, file, { upsert: true, contentType: type || file.type }); if (error) throw error; };
+        created = true; prog.show();
         const coverPath = `${uid}/${bookId}/cover.${ext}`;
         await up("covers", coverPath, cvF);
         const rows = [];
@@ -144,9 +237,14 @@ export function registerExtras(ctx) {
         const { error: ue } = await sb.from("books").update({ cover_path: coverPath, ...(submit ? { status: "in_review" } : {}) }).eq("id", bookId); if (ue) throw ue;
         toast(submit ? "Submitted for review" : "Saved as draft", "ok");
         location.hash = "#/author";
+        } catch (e) {
+          prog.hide();
+          if (created) { await sb.from("books").delete().eq("id", bookId); toast("The upload did not finish, so nothing was saved. Please try again.", "err"); }
+          throw e;
+        }
       });
     }
-    $("#nb").addEventListener("submit", (e) => { e.preventDefault(); save($("button[data-mode]"), true); });
+    $("#nb").addEventListener("submit", (e) => { e.preventDefault(); if (!wiz.last()) return wiz.next(); save($("#stFinal"), true); });
     $("#draft").addEventListener("click", (e) => save(e.target, false));
   };
 
@@ -157,35 +255,58 @@ export function registerExtras(ctx) {
     if (!["draft", "rejected"].includes(b.status)) { view.innerHTML = `<div class="card-box"><h2>This book can't be edited now</h2><p class="muted">Books that are live or in review can't be edited. Unpublish a live book first, or wait for the review to finish.</p><a class="btn" href="#/author">Back</a></div>`; return; }
     const [{ data: tags }, { data: bt }] = await Promise.all([sb.from("tags").select("id,name").order("name"), sb.from("book_tags").select("tag_id").eq("book_id", id)]);
     const have = new Set((bt || []).map((r) => r.tag_id));
-    view.innerHTML = `<h1>Edit book</h1>${b.review_note ? `<div class="note" style="margin-bottom:14px"><b>Reviewer note:</b> ${esc(b.review_note)}</div>` : ""}
-    <form id="eb" class="card-box" style="max-width:720px">
-      <label>Section</label><select id="sec"><option value="books" ${b.section === "books" ? "selected" : ""}>Books</option><option value="stationery" ${b.section === "stationery" ? "selected" : ""}>Stationery &amp; Printables</option></select>
-      <label>Title</label><input id="t" required maxlength="200" value="${esc(b.title)}">
-      <label>Subtitle</label><input id="st" maxlength="200" value="${esc(b.subtitle)}">
-      <label>Description</label><textarea id="d" maxlength="4000">${esc(b.description)}</textarea>
-      <div class="field-row two"><div><label>Price in USD</label><input id="pu" type="number" step="0.01" min="0.99" max="99.99" required value="${esc(b.price_usd)}"></div>
-        <div><label>Price in naira (optional)</label><input id="pn" type="number" min="1" value="${esc(b.price_ngn ?? "")}"></div></div>
-      <label>Genre, tropes and moods (up to 6)</label>
-      <div class="row" id="tg">${(tags || []).map((t) => `<label class="chip" style="margin:0;font-weight:500"><input type="checkbox" value="${t.id}" ${have.has(t.id) ? "checked" : ""} style="margin-right:6px">${esc(t.name)}</label>`).join("")}</div>
-      <label>Replace cover (optional)</label><input id="cv" type="file" accept="image/jpeg,image/png,image/webp">
-      ${b.format === "ebook" ? `<label>Replace book file (PDF, optional)</label><input id="mf" type="file" accept="application/pdf"><label>Pages</label><input id="pc" type="number" min="1" value="${esc(b.page_count ?? "")}" required>`
-        : `<p class="small muted">To change audio files, delete this draft and add the audiobook again.</p>`}
-      <div class="row" style="margin-top:14px"><button class="btn" data-mode="submit">Save and submit for review</button><button class="btn ghost" type="button" id="save">Save changes</button><a class="btn ghost" href="#/author">Cancel</a></div>
+    view.innerHTML = `<div class="page-head"><h1>Edit title</h1><a class="btn ghost sm" href="#/author">Back to Bookshelf</a></div>${b.review_note ? `<div class="note" style="margin-bottom:14px"><b>Reviewer note:</b> ${esc(b.review_note)}</div>` : ""}
+    <form id="eb" class="card-box" style="max-width:760px">${stepsHead()}
+      <section class="step" data-step="1"><h2>Book details</h2><p class="sub">Tell readers what your book is about.</p>
+        <label>Section</label><select id="sec"><option value="books" ${b.section === "books" ? "selected" : ""}>Books</option><option value="stationery" ${b.section === "stationery" ? "selected" : ""}>Stationery &amp; Printables</option></select>
+        <label>Title</label><input id="t" required maxlength="200" value="${esc(b.title)}">
+        <label>Subtitle</label><input id="st" maxlength="200" value="${esc(b.subtitle)}">
+        <label>Description</label><textarea id="d" maxlength="4000" rows="6">${esc(b.description)}</textarea>
+        <label>Genre, tropes and moods (up to 6)</label>
+        <div class="row" id="tg">${(tags || []).map((t) => `<label class="chip" style="margin:0;font-weight:500"><input type="checkbox" value="${t.id}" ${have.has(t.id) ? "checked" : ""} style="margin-right:6px">${esc(t.name)}</label>`).join("")}</div>
+      </section>
+      <section class="step" data-step="2" hidden><h2>Book content</h2><p class="sub">Leave these empty to keep your current files.</p>
+        <label>Replace cover (optional)</label><input id="cv" type="file" accept="image/jpeg,image/png,image/webp">
+        ${b.format === "ebook" ? `<label>Replace book file (PDF, optional)</label><input id="mf" type="file" accept="application/pdf"><label>Pages</label><input id="pc" type="number" min="1" value="${esc(b.page_count ?? "")}" required>`
+          : `<p class="small muted">To change audio files, delete this draft and add the audiobook again.</p>`}
+      </section>
+      <section class="step" data-step="3" hidden><h2>Pricing</h2><p class="sub">Readers in Nigeria pay in naira, everyone else pays in dollars.</p>
+        <div class="field-row two"><div><label>Price in USD ($0.99 to $99.99)</label><input id="pu" type="number" step="0.01" min="0.99" max="99.99" required value="${esc(b.price_usd)}"></div>
+          <div><label>Price in naira (optional)</label><input id="pn" type="number" min="1" value="${esc(b.price_ngn ?? "")}"></div></div>
+        <div class="note" id="roy" style="margin-top:12px"></div>
+      </section>
+      <section class="step" data-step="4" hidden><h2>Review and publish</h2><p class="sub">Save as a draft, or submit it to our team for review.</p>
+        <div id="sum"></div>
+        <label class="check" style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="own" style="width:auto;margin-top:3px"><span class="small">This book is my own work. Unedited AI-generated or copied books are not allowed.</span></label>
+      </section>
+      ${stepNav("Save and submit for review")}
     </form>`;
     $("#tg").addEventListener("change", (e) => { if ($$("#tg input:checked").length > 6) { e.target.checked = false; toast("Choose up to 6 tags.", "err"); } });
     $("#mf")?.addEventListener("change", async (e) => {
       const f = e.target.files[0]; if (!f) return;
       try { const pdf = await (await loadPdfJs()).getDocument({ data: await f.arrayBuffer() }).promise; $("#pc").value = pdf.numPages; } catch { /* ignore */ }
     });
+    const wiz = wireSteps($("#eb"), (n) => {
+      if (n === 3) royalty();
+      if (n === 4) $("#sum").innerHTML = summaryOf([
+        ["Title", $("#t").value.trim()], ["Subtitle", $("#st").value.trim()], ["Section", $("#sec").selectedOptions[0].textContent],
+        ["Categories", $$("#tg input:checked").map((i) => i.parentElement.textContent.trim()).join(", ")],
+        ["New cover", $("#cv").files[0]?.name], ["New book file", $("#mf")?.files[0]?.name], ["Pages", $("#pc")?.value],
+        ["Price", `$${$("#pu").value}${$("#pn").value ? ` / ₦${$("#pn").value}` : ""}`],
+      ]);
+    });
+    $("#pu").addEventListener("input", royalty);
     async function save(btn, submit) {
-      if (!$("#eb").reportValidity()) return;
+      if (!wiz.validAll()) return;
+      if (submit && !$("#own").checked) { toast("Please confirm this book is your own work.", "err"); return; }
       await busy(btn, async () => {
         const uid = S.user.id, upd = {
           title: $("#t").value.trim(), subtitle: $("#st").value.trim() || null, description: $("#d").value.trim() || null, section: $("#sec").value,
           price_usd: Number($("#pu").value), price_ngn: $("#pn").value ? Number($("#pn").value) : null,
         };
         if (b.format === "ebook") upd.page_count = Number($("#pc").value);
-        const up = async (bucket, path, file) => { const { error } = await sb.storage.from(bucket).upload(path, file, { upsert: true, contentType: file.type }); if (error) throw error; };
+        const prog = progressTracker([$("#cv").files[0], $("#mf")?.files[0]].filter(Boolean).reduce((a, f) => a + f.size, 0));
+        const up = prog.up; if ($("#cv").files[0] || $("#mf")?.files[0]) prog.show();
         const cvF = $("#cv").files[0];
         if (cvF) {
           if (cvF.size > 5 * 1048576) throw new Error("Cover is bigger than 5 MB.");
@@ -199,6 +320,7 @@ export function registerExtras(ctx) {
           const p = `${uid}/${id}/book.pdf`; await up("manuscripts", p, mfF);
           await sb.from("book_files").update({ size_bytes: mfF.size }).eq("book_id", id).eq("kind", "manuscript");
         }
+        prog.hide();
         if (submit) upd.status = "in_review";
         const { error } = await sb.from("books").update(upd).eq("id", id); if (error) throw error;
         await sb.from("book_tags").delete().eq("book_id", id);
@@ -208,8 +330,8 @@ export function registerExtras(ctx) {
         location.hash = "#/author";
       });
     }
-    $("#eb").addEventListener("submit", (e) => { e.preventDefault(); save($("button[data-mode]"), true); });
-    $("#save").addEventListener("click", (e) => save(e.target, false));
+    $("#eb").addEventListener("submit", (e) => { e.preventDefault(); if (!wiz.last()) return wiz.next(); save($("#stFinal"), true); });
+    $("#draft").addEventListener("click", (e) => save(e.target, false));
   };
 
   /* ---------- AUDIOBOOK PLAYER ---------- */
@@ -359,17 +481,28 @@ export function registerExtras(ctx) {
   };
 
   /* ---------- Login: Google button ---------- */
-  // Set to true only after Google sign-in is switched on in Supabase (Authentication > Providers > Google)
-  const GOOGLE_ENABLED = false;
+  // The Google button appears by itself once Google sign-in is switched on in Supabase
+  let googleOn = null;
+  async function googleEnabled() {
+    if (googleOn !== null) return googleOn;
+    try {
+      const r = await fetch(`${sb.supabaseUrl}/auth/v1/settings`, { headers: { apikey: sb.supabaseKey } });
+      const j = await r.json();
+      googleOn = !!j?.external?.google;
+    } catch { googleOn = false; }
+    return googleOn;
+  }
   const origLogin = VIEWS.login;
   VIEWS.login = async (...a) => {
     await origLogin(...a);
     const f = $("#af");
-    if (!GOOGLE_ENABLED || !f || $("#gbtn")) return;
+    if (!f || $("#gbtn")) return;
+    if (!(await googleEnabled())) return;
+    if (!$("#af") || $("#gbtn")) return;
     f.insertAdjacentHTML("afterend", `<button class="btn ghost" id="gbtn" style="width:100%;margin-bottom:14px">Continue with Google</button>`);
     $("#gbtn").addEventListener("click", async () => {
       const { error } = await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: location.origin + location.pathname } });
-      if (error) toast("Google sign-in isn't switched on yet. Use email for now.", "err");
+      if (error) toast("Google sign-in is not available right now. Use email.", "err");
     });
   };
 

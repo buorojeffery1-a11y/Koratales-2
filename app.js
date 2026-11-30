@@ -171,8 +171,8 @@ function renderChrome() {
   if (S.mode === "admin") {
     links = [["#/admin", "Admin overview"], ["#/staff", "Reports, promos, settings"], ["#/browse", "View the store"], ["#/", "Home page"]];
   } else if (S.mode === "author") {
-    links = [["#/author", S.author ? "Author dashboard" : "Set up author profile"]];
-    if (S.author) links.push(["#/author/new", "Add a book"]);
+    links = [["#/author", S.author ? "Bookshelf" : "Set up author profile"]];
+    if (S.author) links.push(["#/author/new", "Create a title"]);
     links.push(["#/plans", "Author plans"], ["#/pubby", "PUBBY (AI helper)"], ["#/browse", "View the store"], ["#/trending", "Trending"]);
   } else {
     links = [["#/", "Home"], ["#/browse", "Browse"], ["#/trending", "Trending"]];
@@ -605,7 +605,7 @@ VIEWS.library = async () => {
   const rows = (data || []).filter((r) => r.books);
   const within = (r) => Date.now() - new Date(r.paid_at || r.created_at).getTime() < 3 * 864e5;
   const refundBit = (r) => rm[r.id] ? `<div class="small muted" style="margin-top:6px">Refund ${esc(rm[r.id])}</div>` : within(r) ? `<button class="btn sm ghost" style="margin-top:6px" data-refund="${r.id}">Ask for refund</button>` : "";
-  view.innerHTML = `<h1>My library</h1>${S.paidReader ? `<p class="badge ok">Reader Plus active</p>` : ""}` +
+  view.innerHTML = `<div class="page-head"><h1>My library</h1>${S.paidReader ? `<span class="badge ok">Reader Plus active</span>` : ""}</div>` +
     (rows.length ? `<div class="grid">${rows.map((r) => { const b = r.books; return `<div>${cardHTML(b)}<div class="progress"><i style="width:${pm[b.id]?.percent || 0}%"></i></div><a class="btn sm ghost" href="#/read/${esc(b.id)}">${pm[b.id] ? "Continue" : "Read"}</a>${refundBit(r)}</div>`; }).join("")}</div>`
       : `<div class="empty">You haven't bought any books yet.<br><a class="btn" style="margin-top:12px" href="#/browse">Browse books</a></div>`);
   $$("[data-refund]", view).forEach((b) => (b.onclick = () => {
@@ -675,6 +675,51 @@ VIEWS.read = async ([id], _q, alive) => {
 };
 
 /* AUTHOR */
+function bindBookActions(scope, done) {
+  $$("[data-submit]", scope).forEach((b) => (b.onclick = () => busy(b, async () => { const { error } = await sb.from("books").update({ status: "in_review" }).eq("id", b.dataset.submit); if (error) throw error; toast("Submitted for review", "ok"); done(); })));
+  $$("[data-unpub]", scope).forEach((b) => (b.onclick = () => { if (!confirm("Take this book off the store? Readers who already own it keep it.")) return; busy(b, async () => { const { error } = await sb.from("books").update({ status: "unpublished" }).eq("id", b.dataset.unpub); if (error) throw error; toast("Book unpublished", "ok"); done(); }); }));
+  $$("[data-del]", scope).forEach((b) => (b.onclick = () => {
+    if (!confirm("Delete this book permanently?")) return;
+    busy(b, async () => {
+      const bookId = b.dataset.del;
+      const [{ data: files }, { data: bk }] = await Promise.all([sb.from("book_files").select("kind,storage_path").eq("book_id", bookId), sb.from("books").select("cover_path").eq("id", bookId).maybeSingle()]);
+      const { error } = await sb.from("books").delete().eq("id", bookId);
+      if (error) throw error;
+      const bucketOf = { manuscript: "manuscripts", sample: "samples", audio: "audiobooks", audio_sample: "samples" };
+      const by = { manuscripts: [], samples: [], audiobooks: [], covers: bk?.cover_path ? [bk.cover_path] : [] };
+      (files || []).forEach((f) => by[bucketOf[f.kind]]?.push(f.storage_path));
+      for (const [bucket, paths] of Object.entries(by)) if (paths.length) await sb.storage.from(bucket).remove(paths);
+      toast("Book deleted", "ok"); location.hash = "#/author"; route();
+    });
+  }));
+}
+async function bookPage(id) {
+  const [{ data: b }, stats] = await Promise.all([
+    sb.from("books").select("id,title,subtitle,format,status,price_usd,price_ngn,review_note,cover_path,page_count,section").eq("id", id).eq("author_id", S.user.id).maybeSingle(),
+    sb.rpc("author_stats"),
+  ]);
+  if (!b) { view.innerHTML = `<div class="empty"><h2>Book not found</h2><a class="btn" href="#/author">Back to Bookshelf</a></div>`; return; }
+  const x = (stats.data?.books || []).find((r) => r.book_id === id) || {};
+  const editable = ["draft", "rejected"].includes(b.status);
+  const badge = { approved: "ok", in_review: "warn", rejected: "bad", draft: "" }[b.status] ?? "";
+  const LABEL = { approved: "Live", in_review: "In review", draft: "Draft", rejected: "Needs changes", unpublished: "Unpublished" };
+  const u = coverUrl(b.cover_path);
+  const msg = b.status === "in_review" ? "We are checking your book. This usually takes about 24 hours."
+    : b.status === "draft" ? "This is a draft. Submit it when you are ready and we will check it." : b.status === "approved" ? "Your book is live in the store." : b.status === "unpublished" ? "Your book is not in the store. Readers who already bought it keep it." : "";
+  view.innerHTML = `<div class="page-head"><div><a class="small" href="#/author">&#8249; Bookshelf</a><h1 style="margin-top:4px">${esc(b.title)}</h1><div class="muted small">${b.format === "audiobook" ? "Audiobook" : "E-book"} · ${usd(b.price_usd)}${b.page_count ? " · " + b.page_count + " pages" : ""}</div></div><span class="badge ${badge}">${esc(LABEL[b.status] || b.status)}</span></div>
+  <div class="bookhead">${u ? `<img src="${esc(u)}" alt="">` : `<div class="ph"></div>`}<div>
+    ${msg ? `<p style="margin:0 0 8px">${msg}</p>` : ""}${b.review_note ? `<div class="note" style="margin-bottom:10px"><b>Note from our team:</b> ${esc(b.review_note)}</div>` : ""}
+    <div class="row">${editable ? `<a class="btn" href="#/author/edit/${b.id}">Edit</a><button class="btn ghost" data-submit="${b.id}">Submit for review</button>` : ""}${b.status === "approved" ? `<a class="btn" href="#/book/${b.id}">View in store</a><button class="btn ghost" data-unpub="${b.id}">Take off the store</button>` : ""}${editable ? `<button class="btn ghost danger-t" data-del="${b.id}">Delete</button>` : ""}</div>
+  </div></div>
+  <div class="stats">
+    <div class="stat"><b>${x.sales ?? 0}</b><span>Sales</span></div>
+    <div class="stat"><b>${usd(x.earned)}</b><span>Earned</span></div>
+    <div class="stat"><b>${x.pages_read ?? 0}</b><span>Pages read</span></div>
+    <div class="stat"><b>${x.views ?? 0}</b><span>Views</span></div>
+  </div>`;
+  bindBookActions(view, () => route());
+}
+
 VIEWS.author = async ([sub, bid]) => {
   if (!requireAuth()) return;
   if (!S.author) {
@@ -691,12 +736,13 @@ VIEWS.author = async ([sub, bid]) => {
     });
     return;
   }
+  if (sub === "book") return bookPage(bid);
   if (sub === "new") return VIEWS.newbook();
   if (sub === "edit") return VIEWS.editbook([bid]);
   const uid = S.user.id;
   const [stats, books, payout, wds, strikes] = await Promise.all([
     sb.rpc("author_stats"),
-    sb.from("books").select("id,title,status,price_usd,price_ngn,review_note,cover_path,page_count").eq("author_id", uid).order("created_at", { ascending: false }),
+    sb.from("books").select("id,title,subtitle,format,status,price_usd,price_ngn,review_note,cover_path,page_count").eq("author_id", uid).order("created_at", { ascending: false }),
     sb.from("author_payout_accounts").select("*").eq("user_id", uid).maybeSingle(),
     sb.from("withdrawals").select("*").eq("user_id", uid).order("requested_at", { ascending: false }).limit(10),
     sb.from("strikes").select("*").eq("author_id", uid).order("strike_number"),
@@ -705,21 +751,47 @@ VIEWS.author = async ([sub, bid]) => {
   const pa = payout.data || {};
   const payoutOk = !!(pa.bank_name && pa.account_number && pa.tax_confirmed_at);
   const per = Object.fromEntries((st.books || []).map((x) => [x.book_id, x]));
+  const NG_BANKS = ["Access Bank", "Citibank Nigeria", "Ecobank Nigeria", "Fidelity Bank", "First Bank of Nigeria", "First City Monument Bank", "Guaranty Trust Bank", "Keystone Bank", "Kuda Bank", "Moniepoint MFB", "OPay", "PalmPay", "Polaris Bank", "Providus Bank", "Stanbic IBTC Bank", "Standard Chartered Bank", "Sterling Bank", "Union Bank of Nigeria", "United Bank For Africa", "Unity Bank", "Wema Bank", "Zenith Bank"];
+  const isNG = (S.profile?.country || "NG") === "NG";
+  const knownBank = NG_BANKS.includes(pa.bank_name);
+  const bankField = isNG
+    ? `<select id="bn" required><option value="">Choose your bank</option>${NG_BANKS.map((n) => `<option ${pa.bank_name === n ? "selected" : ""}>${esc(n)}</option>`).join("")}<option value="__other" ${pa.bank_name && !knownBank ? "selected" : ""}>Other bank…</option></select><input id="bno" placeholder="Type your bank name" maxlength="80" style="margin-top:8px" value="${pa.bank_name && !knownBank ? esc(pa.bank_name) : ""}" ${pa.bank_name && !knownBank ? "" : "hidden"}>`
+    : `<input id="bn" required value="${esc(pa.bank_name)}">`;
+  const tab = S.authorTab || "shelf";
+  const LABEL = { approved: "Live", in_review: "In review", draft: "Draft", rejected: "Needs changes", unpublished: "Unpublished" };
+  const shelfRow = (b) => {
+    const x = per[b.id] || {};
+    const badge = { approved: "ok", in_review: "warn", rejected: "bad", draft: "" }[b.status] ?? "";
+    const u = coverUrl(b.cover_path);
+    return `<tr class="go" data-go="${b.id}"><td><div class="bk">${u ? `<img src="${esc(u)}" alt="" loading="lazy">` : `<div class="ph"></div>`}<div><b>${esc(b.title)}</b><span class="small muted">${b.format === "audiobook" ? "Audiobook" : "E-book"} · ${usd(b.price_usd)}</span>${b.review_note ? `<span class="small" style="color:var(--danger)">Needs changes</span>` : ""}</div></div></td>
+      <td><span class="badge ${badge}">${esc(LABEL[b.status] || b.status)}</span></td><td class="num hide-m">${x.sales ?? 0} sold</td><td class="num hide-m">${usd(x.earned)}</td><td class="num arrow">&#8250;</td></tr>`;
+  };
   view.innerHTML = `
-  <div class="row spread"><h1 style="margin:0">Author dashboard</h1><a class="btn" href="#/author/new">Add a book</a></div>
-  <p class="muted">${esc(a.pen_name)} · <span class="badge ${a.plan === "paid" ? "ok" : ""}">${a.plan === "paid" ? "Paid author" : "Free author"}</span> · <span class="badge ${sk.length ? "warn" : ""}">Strike ${sk.length}/3</span> ${a.status !== "active" ? `<span class="badge bad">${esc(a.status)}</span>` : ""}</p>
+  <div class="page-head"><div><h1>Author Studio</h1><div class="muted small">${esc(a.pen_name)} · <span class="badge ${a.plan === "paid" ? "ok" : ""}">${a.plan === "paid" ? "Paid author" : "Free author"}</span> <span class="badge ${sk.length ? "warn" : ""}">Strike ${sk.length}/3</span> ${a.status !== "active" ? `<span class="badge bad">${esc(a.status)}</span>` : ""}</div></div><a class="btn" href="#/author/new">+ Create</a></div>
   ${sk.map((s) => `<div class="note" style="margin-bottom:10px"><b>Strike ${s.strike_number}:</b> ${esc(s.reason)} <span class="small">(${fdate(s.issued_at)})</span><br>${s.appeal_status === "none" && s.strike_number < 3 ? `<button class="btn sm ghost" data-appeal="${s.id}" style="margin-top:6px">Appeal this strike</button>` : `Appeal: ${esc(s.appeal_status)}`}</div>`).join("")}
+  ${payoutOk ? "" : `<div class="note" style="margin-bottom:16px"><b>Action needed:</b> add your bank details and tax information in the <a href="#/author" data-tab="account">Account</a> tab before you can withdraw.</div>`}
+  <div class="tabbar" role="tablist"><button data-tab="shelf">Bookshelf</button><button data-tab="earn">Earnings</button><button data-tab="account">Account${payoutOk ? "" : " &#9679;"}</button></div>
+  <div class="tabpane" data-pane="shelf">
+    ${(books.data || []).length ? `<div class="shelf"><div class="table-wrap"><table><thead><tr><th>Title</th><th>Status</th><th class="num hide-m">Sales</th><th class="num hide-m">Earned</th><th></th></tr></thead><tbody>${books.data.map(shelfRow).join("")}</tbody></table></div><div class="shelf-foot">${books.data.length} title${books.data.length === 1 ? "" : "s"} · tap a book to see its sales and options</div></div>` : `<div class="empty card-box">Your bookshelf is empty. <a href="#/author/new">Create your first title</a>.</div>`}
+  </div>
+  <div class="tabpane" data-pane="earn" hidden>
   <div class="stats">
     <div class="stat"><b>${usd(st.balance)}</b><span>Wallet balance</span></div>
     <div class="stat"><b>${usd(st.total_earned)}</b><span>Total earned</span></div>
     <div class="stat"><b>${usd(st.pending_withdrawals)}</b><span>Pending withdrawals</span></div>
   </div>
-  ${payoutOk ? "" : `<div class="note" style="margin-bottom:16px"><b>Action needed:</b> add your bank details and tax information below before you can withdraw.</div>`}
+  <div class="card-box"><h3>Withdraw</h3>
+    <p class="small muted">A withdrawal stays pending and is paid one week later on the same weekday.</p>
+    <div class="row"><input id="wamt" type="number" min="0.01" step="0.01" placeholder="Amount in USD" style="max-width:200px"><button class="btn" id="wbtn">Withdraw</button></div>
+    ${(wds.data || []).length ? `<div class="table-wrap" style="margin-top:12px"><table><tr><th>Requested</th><th>Amount</th><th>Pay date</th><th>Status</th><th></th></tr>${wds.data.map((w) => `<tr><td>${fdate(w.requested_at)}</td><td>${usd(w.amount_usd)}</td><td>${fdate(w.payable_on)}</td><td>${esc(w.status)}</td><td>${w.status === "pending" ? `<button class="btn sm ghost" data-cw="${w.id}">Cancel</button>` : ""}</td></tr>`).join("")}</table></div>` : ""}
+  </div>
+  </div>
+  <div class="tabpane" data-pane="account" hidden>
   <div class="card-box" id="payout-box"><h3>Payout and tax details</h3>
     <p class="small muted">Used only to pay you and for tax records. Only you and KoraTales admins can see this.</p>
     <form id="bank">
       <h4 style="margin:6px 0">Bank account</h4>
-      <div class="field-row two"><div><label>Bank name</label><input id="bn" required value="${esc(pa.bank_name)}"></div><div><label>Account number</label><input id="bx" required inputmode="numeric" value="${esc(pa.account_number)}"></div></div>
+      <div class="field-row two"><div><label>Bank name</label>${bankField}</div><div><label>Account number</label><input id="bx" required inputmode="numeric" value="${esc(pa.account_number)}"></div></div>
       <label>Account name (must match your legal name)</label><input id="bm" required value="${esc(pa.account_name)}">
       <h4 style="margin:16px 0 6px">Tax information</h4>
       <div class="field-row two"><div><label>Full legal name</label><input id="tn" required maxlength="150" value="${esc(pa.legal_name)}"></div><div><label>Country of tax residence</label><input id="tc" required maxlength="60" value="${esc(pa.tax_country || (COUNTRIES.find((c) => c[0] === S.profile?.country)?.[1] ?? ""))}"></div></div>
@@ -728,17 +800,16 @@ VIEWS.author = async ([sub, bid]) => {
       <div style="margin-top:12px"><button class="btn">Save payout and tax details</button></div>
     </form>
   </div>
-  <div class="card-box"><h3>Withdraw</h3>
-    <p class="small muted">A withdrawal stays pending and is paid one week later on the same weekday.</p>
-    <div class="row"><input id="wamt" type="number" min="0.01" step="0.01" placeholder="Amount in USD" style="max-width:200px"><button class="btn" id="wbtn">Withdraw</button></div>
-    ${(wds.data || []).length ? `<div class="table-wrap" style="margin-top:12px"><table><tr><th>Requested</th><th>Amount</th><th>Pay date</th><th>Status</th><th></th></tr>${wds.data.map((w) => `<tr><td>${fdate(w.requested_at)}</td><td>${usd(w.amount_usd)}</td><td>${fdate(w.payable_on)}</td><td>${esc(w.status)}</td><td>${w.status === "pending" ? `<button class="btn sm ghost" data-cw="${w.id}">Cancel</button>` : ""}</td></tr>`).join("")}</table></div>` : ""}
-  </div>
-  <h2>Your books</h2>
-  ${(books.data || []).length ? `<div class="table-wrap"><table><tr><th>Book</th><th>Status</th><th>Sales</th><th>Pages read</th><th>Views</th><th>Earned</th><th></th></tr>${books.data.map((b) => {
-    const x = per[b.id] || {};
-    const badge = { approved: "ok", in_review: "warn", rejected: "bad", draft: "" }[b.status] ?? "";
-    return `<tr><td><a href="#/book/${b.id}">${esc(b.title)}</a>${b.status === "in_review" ? `<div class="small muted">Manual review: step 1 of 2. Estimated approval in 24 hours.</div>` : ""}${b.review_note ? `<div class="small" style="color:var(--danger)">Note: ${esc(b.review_note)}</div>` : ""}</td><td><span class="badge ${badge}">${esc(b.status.replace("_", " "))}</span></td><td>${x.sales ?? 0}</td><td>${x.pages_read ?? 0}</td><td>${x.views ?? 0}</td><td>${usd(x.earned)}</td><td><div class="row">${["draft", "rejected"].includes(b.status) ? `<button class="btn sm" data-submit="${b.id}">Submit for review</button><a class="btn sm ghost" href="#/author/edit/${b.id}">Edit</a><button class="btn sm danger" data-del="${b.id}">Delete</button>` : ""}${b.status === "approved" ? `<button class="btn sm ghost" data-unpub="${b.id}">Unpublish</button>` : ""}</div></td></tr>`;
-  }).join("")}</table></div>` : `<div class="empty">No books yet. <a href="#/author/new">Add your first book</a>.</div>`}`;
+  </div>`;
+  const showTab = (t) => {
+    S.authorTab = t;
+    $$(".tabbar [data-tab]", view).forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
+    $$(".tabpane", view).forEach((p) => (p.hidden = p.dataset.pane !== t));
+  };
+  $$("[data-tab]", view).forEach((b) => b.addEventListener("click", (e) => { e.preventDefault(); showTab(b.dataset.tab); }));
+  showTab(tab);
+  $$("[data-go]", view).forEach((r) => r.addEventListener("click", () => { location.hash = "#/author/book/" + r.dataset.go; }));
+  if (!window.__ktMenuClose) { window.__ktMenuClose = true; document.addEventListener("click", (e) => $$("details.menu[open]").forEach((d) => { if (!d.contains(e.target)) d.open = false; })); }
 
   $("#wbtn").onclick = (e) => busy(e.target, async () => {
     const amt = Number($("#wamt").value);
@@ -748,34 +819,21 @@ VIEWS.author = async ([sub, bid]) => {
     toast("Withdrawal requested", "ok"); route();
   });
   $$("[data-cw]", view).forEach((b) => (b.onclick = () => busy(b, async () => { const { error } = await sb.rpc("cancel_withdrawal", { _id: b.dataset.cw }); if (error) throw error; route(); })));
-  $$("[data-submit]", view).forEach((b) => (b.onclick = () => busy(b, async () => { const { error } = await sb.from("books").update({ status: "in_review" }).eq("id", b.dataset.submit); if (error) throw error; toast("Submitted for review", "ok"); route(); })));
-  $$("[data-unpub]", view).forEach((b) => (b.onclick = () => { if (!confirm("Take this book off the store? Readers who already own it keep it.")) return; busy(b, async () => { const { error } = await sb.from("books").update({ status: "unpublished" }).eq("id", b.dataset.unpub); if (error) throw error; toast("Book unpublished", "ok"); route(); }); }));
-  $$("[data-del]", view).forEach((b) => (b.onclick = () => {
-    if (!confirm("Delete this book permanently?")) return;
-    busy(b, async () => {
-      const bookId = b.dataset.del;
-      const [{ data: files }, { data: bk }] = await Promise.all([sb.from("book_files").select("kind,storage_path").eq("book_id", bookId), sb.from("books").select("cover_path").eq("id", bookId).maybeSingle()]);
-      const { error } = await sb.from("books").delete().eq("id", bookId);
-      if (error) throw error;
-      const bucketOf = { manuscript: "manuscripts", sample: "samples", audio: "audiobooks", audio_sample: "samples" };
-      const by = { manuscripts: [], samples: [], audiobooks: [], covers: bk?.cover_path ? [bk.cover_path] : [] };
-      (files || []).forEach((f) => by[bucketOf[f.kind]]?.push(f.storage_path));
-      for (const [bucket, paths] of Object.entries(by)) if (paths.length) await sb.storage.from(bucket).remove(paths);
-      toast("Book deleted", "ok"); route();
-    });
-  }));
   $$("[data-appeal]", view).forEach((b) => (b.onclick = () => {
     const note = prompt("Why should this strike be removed?");
     if (!note) return;
     busy(b, async () => { const { error } = await sb.from("strikes").update({ appeal_status: "pending", appeal_note: note }).eq("id", b.dataset.appeal); if (error) throw error; toast("Appeal sent", "ok"); route(); });
   }));
+  const bankVal = () => { const v = $("#bn").value; return (v === "__other" ? $("#bno").value : v).trim(); };
+  $("#bn").addEventListener("change", () => { const o = $("#bn").value === "__other" && $("#bno"); if ($("#bno")) { $("#bno").hidden = !o; $("#bno").required = !!o; } });
   $("#bank").addEventListener("submit", (e) => {
+    if (!bankVal()) { e.preventDefault(); return toast("Please choose or type your bank.", "err"); }
     e.preventDefault();
     busy($("button", e.target), async () => {
       if (!$("#tk").checked) throw new Error("Please tick the box to confirm your tax details are true.");
       const { error } = await sb.from("author_payout_accounts").upsert({
         user_id: uid, country: S.profile?.country || null,
-        bank_name: $("#bn").value.trim(), account_number: $("#bx").value.trim(), account_name: $("#bm").value.trim(),
+        bank_name: bankVal(), account_number: $("#bx").value.trim(), account_name: $("#bm").value.trim(),
         legal_name: $("#tn").value.trim(), tax_country: $("#tc").value.trim(), tax_type: $("#tt").value,
         tax_id: $("#ti").value.trim() || null, tax_confirmed_at: pa.tax_confirmed_at || new Date().toISOString(),
       });
@@ -817,13 +875,13 @@ VIEWS.admin = async () => {
   const todoHTML = todo.length
     ? `<div class="note" style="margin-bottom:16px"><b>Needs your attention</b><br>${todo.map(([n, t]) => `${n} ${t}`).join(" · ")}</div>`
     : `<div class="note" style="margin-bottom:16px;background:var(--teal-l);border-color:var(--line);color:var(--ink)"><b>All clear.</b> Nothing is waiting for you.</div>`;
-  view.innerHTML = `<h1>Admin</h1>${todoHTML}
+  view.innerHTML = `<div class="page-head"><h1>Admin</h1></div>${todoHTML}
   <div class="stats">${tile(st.total_users ?? 0, "Users")}${tile(st.total_authors ?? 0, "Authors")}${tile(st.paid_readers ?? 0, "Paid readers")}${tile(st.paid_authors ?? 0, "Paid authors")}${tile(st.books_approved ?? 0, "Live books")}${tile(st.books_in_review ?? 0, "In review")}${tile(st.sales_count ?? 0, "Sales")}${tile(usd(st.gross_sales_usd), "Gross sales")}${tile(usd(st.platform_share_usd), "KoraTales 20%")}${tile(usd(st.owed_to_authors_usd), "Owed to authors")}${tile(usd(st.pending_withdrawals_usd), "Pending payouts")}${tile(st.open_reports ?? 0, "Open reports")}</div>
   <h2>Books waiting for review</h2>
   ${(review.data || []).length ? (review.data).map((b) => `<div class="card-box"><div class="row spread"><div><b>${esc(b.title)}</b> <span class="muted small">by ${esc(b.author_profiles?.pen_name)} · ${usd(b.price_usd)} · ${b.page_count} pages</span><div class="small">${(b.book_tags || []).map((t) => `<span class="badge">${esc(t.tags?.name)}</span>`).join(" ")}</div></div>
   <div class="row"><button class="btn sm ghost" data-open="${b.id}" data-author="${b.author_id}">Open file</button><button class="btn sm" data-ok="${b.id}" data-uid="${b.author_id}" data-title="${esc(b.title)}">Approve</button><button class="btn sm danger" data-no="${b.id}" data-uid="${b.author_id}" data-title="${esc(b.title)}">Reject</button></div></div></div>`).join("") : `<div class="empty">Nothing to review.</div>`}
   <h2>Withdrawals to pay</h2>
-  ${(wds.data || []).length ? `<div class="table-wrap"><table><tr><th>Author</th><th>Amount</th><th>Pay on</th><th>Bank</th><th></th></tr>${wds.data.map((w) => { const p = payouts[w.user_id]; return `<tr><td>${esc(names[w.user_id] || w.user_id.slice(0, 8))}</td><td>${usd(w.amount_usd)}</td><td>${fdate(w.payable_on)}</td><td class="small">${p ? `${esc(p.bank_name)}<br>${esc(p.account_number)}<br>${esc(p.account_name)}<br><span class="muted">Tax: ${esc(p.legal_name || "not given")} · ${esc(p.tax_country || "")} · ${esc(p.tax_type || "")}${p.tax_id ? " · ID " + esc(p.tax_id) : ""}</span>` : "No bank details"}</td><td><div class="row">${w.transfer_ref ? `<span class="badge warn">Transfer sent, waiting for Paystack</span>` : `<button class="btn sm cta" style="width:auto;padding:7px 12px;font-size:.88rem" data-pay="${w.id}">Pay via Paystack</button>`}${w.note ? `<div class="small muted">${esc(w.note)}</div>` : ""}<button class="btn sm" data-paid="${w.id}" data-uid="${w.user_id}" data-amt="${w.amount_usd}">Mark paid</button><button class="btn sm danger" data-rej="${w.id}" data-uid="${w.user_id}" data-amt="${w.amount_usd}">Reject</button></div></td></tr>`; }).join("")}</table></div>` : `<div class="empty">No pending withdrawals.</div>`}
+  ${(wds.data || []).length ? `<div class="shelf table-wrap"><table><tr><th>Author</th><th>Amount</th><th>Pay on</th><th>Bank</th><th></th></tr>${wds.data.map((w) => { const p = payouts[w.user_id]; return `<tr><td>${esc(names[w.user_id] || w.user_id.slice(0, 8))}</td><td>${usd(w.amount_usd)}</td><td>${fdate(w.payable_on)}</td><td class="small">${p ? `${esc(p.bank_name)}<br>${esc(p.account_number)}<br>${esc(p.account_name)}<br><span class="muted">Tax: ${esc(p.legal_name || "not given")} · ${esc(p.tax_country || "")} · ${esc(p.tax_type || "")}${p.tax_id ? " · ID " + esc(p.tax_id) : ""}</span>` : "No bank details"}</td><td><div class="row">${w.transfer_ref ? `<span class="badge warn">Transfer sent, waiting for Paystack</span>` : `<button class="btn sm cta" style="width:auto;padding:7px 12px;font-size:.88rem" data-pay="${w.id}">Pay via Paystack</button>`}${w.note ? `<div class="small muted">${esc(w.note)}</div>` : ""}<button class="btn sm" data-paid="${w.id}" data-uid="${w.user_id}" data-amt="${w.amount_usd}">Mark paid</button><button class="btn sm danger" data-rej="${w.id}" data-uid="${w.user_id}" data-amt="${w.amount_usd}">Reject</button></div></td></tr>`; }).join("")}</table></div>` : `<div class="empty">No pending withdrawals.</div>`}
   <h2>Refund requests</h2>
   ${(refunds.data || []).length ? refunds.data.map((r) => `<div class="card-box"><b>${esc(r.purchases?.books?.title || "Book")}</b> <span class="muted small">${esc(r.purchases?.currency || "")} ${Number(r.purchases?.amount_charged || 0).toLocaleString()} · ${fdate(r.created_at)}</span><br><span class="muted">${esc(r.reason || "No reason given")}</span><div class="row" style="margin-top:8px"><button class="btn sm" data-rfok="${r.id}" data-uid="${r.user_id}" data-pid="${r.purchase_id}" data-t="${esc(r.purchases?.books?.title || "your book")}">Approve and refund</button><button class="btn sm danger" data-rfno="${r.id}" data-uid="${r.user_id}" data-t="${esc(r.purchases?.books?.title || "your book")}">Decline</button></div></div>`).join("") : `<div class="empty">No refund requests.</div>`}
   <h2>Strike appeals</h2>
