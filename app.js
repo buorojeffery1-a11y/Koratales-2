@@ -232,6 +232,22 @@ function logError(message, source) {
 window.addEventListener("error", (e) => logError(e.message, e.filename + ":" + e.lineno));
 window.addEventListener("unhandledrejection", (e) => logError(e.reason?.message || e.reason, "promise"));
 
+/* New Google users choose reader or author once, right after their first login */
+function renderTypeChoice() {
+  view.innerHTML = `<div style="max-width:520px;margin:20px auto"><h1>Welcome to KoraTales</h1><p class="muted">One quick question. This decides what your account can do, and it can't be changed later.</p>
+    <div class="pick">
+      <button class="pick-card" data-type="reader" style="text-align:left;font:inherit;cursor:pointer"><b>I'm a reader</b><span>Browse, buy and read e-books and audiobooks.</span><em>Continue as a reader</em></button>
+      <button class="pick-card author" data-type="author" style="text-align:left;font:inherit;cursor:pointer"><b>I'm an author</b><span>Publish and sell your books, keep 80% of every sale. You can also buy and read books.</span><em>Continue as an author</em></button>
+    </div></div>`;
+  $$("[data-type]", view).forEach((b) => (b.onclick = () => busy(b, async () => {
+    const { error } = await sb.rpc("choose_account_type", { _type: b.dataset.type });
+    if (error) throw error;
+    await loadUser();
+    location.hash = modeHome();
+    route();
+  })));
+}
+
 /* ---------- router ---------- */
 let routeToken = 0;
 async function route() {
@@ -248,6 +264,7 @@ async function route() {
   renderChrome();
   try {
     const name = p[0] || "home";
+    if (S.user && S.profile && S.profile.type_chosen === false) { renderTypeChoice(token); return; }
     if (["author", "newbook", "editbook"].includes(name) && S.user && S.profile && S.profile.account_type !== "author") {
       view.innerHTML = `<div class="card-box" style="max-width:520px;margin:30px auto"><h2>The author studio is for author accounts</h2><p class="muted">You signed up as a reader, so this area isn't part of your account. Readers can browse, buy and read books. If you want to publish books, create a separate account and choose "Publish books" when you sign up.</p><a class="btn" href="#/">Back to books</a></div>`;
       return;
@@ -685,6 +702,8 @@ VIEWS.author = async ([sub, bid]) => {
     sb.from("strikes").select("*").eq("author_id", uid).order("strike_number"),
   ]);
   const st = stats.data || {}, a = S.author, sk = strikes.data || [];
+  const pa = payout.data || {};
+  const payoutOk = !!(pa.bank_name && pa.account_number && pa.tax_confirmed_at);
   const per = Object.fromEntries((st.books || []).map((x) => [x.book_id, x]));
   view.innerHTML = `
   <div class="row spread"><h1 style="margin:0">Author dashboard</h1><a class="btn" href="#/author/new">Add a book</a></div>
@@ -695,12 +714,25 @@ VIEWS.author = async ([sub, bid]) => {
     <div class="stat"><b>${usd(st.total_earned)}</b><span>Total earned</span></div>
     <div class="stat"><b>${usd(st.pending_withdrawals)}</b><span>Pending withdrawals</span></div>
   </div>
+  ${payoutOk ? "" : `<div class="note" style="margin-bottom:16px"><b>Action needed:</b> add your bank details and tax information below before you can withdraw.</div>`}
+  <div class="card-box" id="payout-box"><h3>Payout and tax details</h3>
+    <p class="small muted">Used only to pay you and for tax records. Only you and KoraTales admins can see this.</p>
+    <form id="bank">
+      <h4 style="margin:6px 0">Bank account</h4>
+      <div class="field-row two"><div><label>Bank name</label><input id="bn" required value="${esc(pa.bank_name)}"></div><div><label>Account number</label><input id="bx" required inputmode="numeric" value="${esc(pa.account_number)}"></div></div>
+      <label>Account name (must match your legal name)</label><input id="bm" required value="${esc(pa.account_name)}">
+      <h4 style="margin:16px 0 6px">Tax information</h4>
+      <div class="field-row two"><div><label>Full legal name</label><input id="tn" required maxlength="150" value="${esc(pa.legal_name)}"></div><div><label>Country of tax residence</label><input id="tc" required maxlength="60" value="${esc(pa.tax_country || (COUNTRIES.find((c) => c[0] === S.profile?.country)?.[1] ?? ""))}"></div></div>
+      <div class="field-row two"><div><label>I am earning as</label><select id="tt"><option value="individual" ${pa.tax_type !== "business" ? "selected" : ""}>An individual</option><option value="business" ${pa.tax_type === "business" ? "selected" : ""}>A registered business</option></select></div><div><label>Tax ID / TIN (if you have one)</label><input id="ti" maxlength="40" value="${esc(pa.tax_id)}"></div></div>
+      <label class="check" style="display:flex;gap:8px;align-items:flex-start;margin-top:10px"><input type="checkbox" id="tk" ${pa.tax_confirmed_at ? "checked" : ""} style="width:auto;margin-top:3px"><span class="small">I confirm these details are true. I understand I am responsible for any tax on my earnings, and KoraTales may ask me for more information.</span></label>
+      <div style="margin-top:12px"><button class="btn">Save payout and tax details</button></div>
+    </form>
+  </div>
   <div class="card-box"><h3>Withdraw</h3>
     <p class="small muted">A withdrawal stays pending and is paid one week later on the same weekday.</p>
     <div class="row"><input id="wamt" type="number" min="0.01" step="0.01" placeholder="Amount in USD" style="max-width:200px"><button class="btn" id="wbtn">Withdraw</button></div>
     ${(wds.data || []).length ? `<div class="table-wrap" style="margin-top:12px"><table><tr><th>Requested</th><th>Amount</th><th>Pay date</th><th>Status</th><th></th></tr>${wds.data.map((w) => `<tr><td>${fdate(w.requested_at)}</td><td>${usd(w.amount_usd)}</td><td>${fdate(w.payable_on)}</td><td>${esc(w.status)}</td><td>${w.status === "pending" ? `<button class="btn sm ghost" data-cw="${w.id}">Cancel</button>` : ""}</td></tr>`).join("")}</table></div>` : ""}
   </div>
-  <div class="card-box"><h3>Bank details</h3><form id="bank"><div class="field-row two"><div><label>Bank name</label><input id="bn" required value="${esc(payout.data?.bank_name)}"></div><div><label>Account number</label><input id="bx" required inputmode="numeric" value="${esc(payout.data?.account_number)}"></div></div><label>Account name</label><input id="bm" required value="${esc(payout.data?.account_name)}"><div style="margin-top:12px"><button class="btn">Save bank details</button></div></form></div>
   <h2>Your books</h2>
   ${(books.data || []).length ? `<div class="table-wrap"><table><tr><th>Book</th><th>Status</th><th>Sales</th><th>Pages read</th><th>Views</th><th>Earned</th><th></th></tr>${books.data.map((b) => {
     const x = per[b.id] || {};
@@ -740,9 +772,15 @@ VIEWS.author = async ([sub, bid]) => {
   $("#bank").addEventListener("submit", (e) => {
     e.preventDefault();
     busy($("button", e.target), async () => {
-      const { error } = await sb.from("author_payout_accounts").upsert({ user_id: uid, country: S.profile?.country || null, bank_name: $("#bn").value.trim(), account_number: $("#bx").value.trim(), account_name: $("#bm").value.trim() });
+      if (!$("#tk").checked) throw new Error("Please tick the box to confirm your tax details are true.");
+      const { error } = await sb.from("author_payout_accounts").upsert({
+        user_id: uid, country: S.profile?.country || null,
+        bank_name: $("#bn").value.trim(), account_number: $("#bx").value.trim(), account_name: $("#bm").value.trim(),
+        legal_name: $("#tn").value.trim(), tax_country: $("#tc").value.trim(), tax_type: $("#tt").value,
+        tax_id: $("#ti").value.trim() || null, tax_confirmed_at: pa.tax_confirmed_at || new Date().toISOString(),
+      });
       if (error) throw error;
-      toast("Bank details saved", "ok");
+      toast("Payout and tax details saved", "ok"); route();
     });
   });
 };
@@ -785,7 +823,7 @@ VIEWS.admin = async () => {
   ${(review.data || []).length ? (review.data).map((b) => `<div class="card-box"><div class="row spread"><div><b>${esc(b.title)}</b> <span class="muted small">by ${esc(b.author_profiles?.pen_name)} · ${usd(b.price_usd)} · ${b.page_count} pages</span><div class="small">${(b.book_tags || []).map((t) => `<span class="badge">${esc(t.tags?.name)}</span>`).join(" ")}</div></div>
   <div class="row"><button class="btn sm ghost" data-open="${b.id}" data-author="${b.author_id}">Open file</button><button class="btn sm" data-ok="${b.id}" data-uid="${b.author_id}" data-title="${esc(b.title)}">Approve</button><button class="btn sm danger" data-no="${b.id}" data-uid="${b.author_id}" data-title="${esc(b.title)}">Reject</button></div></div></div>`).join("") : `<div class="empty">Nothing to review.</div>`}
   <h2>Withdrawals to pay</h2>
-  ${(wds.data || []).length ? `<div class="table-wrap"><table><tr><th>Author</th><th>Amount</th><th>Pay on</th><th>Bank</th><th></th></tr>${wds.data.map((w) => { const p = payouts[w.user_id]; return `<tr><td>${esc(names[w.user_id] || w.user_id.slice(0, 8))}</td><td>${usd(w.amount_usd)}</td><td>${fdate(w.payable_on)}</td><td class="small">${p ? `${esc(p.bank_name)}<br>${esc(p.account_number)}<br>${esc(p.account_name)}` : "No bank details"}</td><td><div class="row">${w.transfer_ref ? `<span class="badge warn">Transfer sent, waiting for Paystack</span>` : `<button class="btn sm cta" style="width:auto;padding:7px 12px;font-size:.88rem" data-pay="${w.id}">Pay via Paystack</button>`}${w.note ? `<div class="small muted">${esc(w.note)}</div>` : ""}<button class="btn sm" data-paid="${w.id}" data-uid="${w.user_id}" data-amt="${w.amount_usd}">Mark paid</button><button class="btn sm danger" data-rej="${w.id}" data-uid="${w.user_id}" data-amt="${w.amount_usd}">Reject</button></div></td></tr>`; }).join("")}</table></div>` : `<div class="empty">No pending withdrawals.</div>`}
+  ${(wds.data || []).length ? `<div class="table-wrap"><table><tr><th>Author</th><th>Amount</th><th>Pay on</th><th>Bank</th><th></th></tr>${wds.data.map((w) => { const p = payouts[w.user_id]; return `<tr><td>${esc(names[w.user_id] || w.user_id.slice(0, 8))}</td><td>${usd(w.amount_usd)}</td><td>${fdate(w.payable_on)}</td><td class="small">${p ? `${esc(p.bank_name)}<br>${esc(p.account_number)}<br>${esc(p.account_name)}<br><span class="muted">Tax: ${esc(p.legal_name || "not given")} · ${esc(p.tax_country || "")} · ${esc(p.tax_type || "")}${p.tax_id ? " · ID " + esc(p.tax_id) : ""}</span>` : "No bank details"}</td><td><div class="row">${w.transfer_ref ? `<span class="badge warn">Transfer sent, waiting for Paystack</span>` : `<button class="btn sm cta" style="width:auto;padding:7px 12px;font-size:.88rem" data-pay="${w.id}">Pay via Paystack</button>`}${w.note ? `<div class="small muted">${esc(w.note)}</div>` : ""}<button class="btn sm" data-paid="${w.id}" data-uid="${w.user_id}" data-amt="${w.amount_usd}">Mark paid</button><button class="btn sm danger" data-rej="${w.id}" data-uid="${w.user_id}" data-amt="${w.amount_usd}">Reject</button></div></td></tr>`; }).join("")}</table></div>` : `<div class="empty">No pending withdrawals.</div>`}
   <h2>Refund requests</h2>
   ${(refunds.data || []).length ? refunds.data.map((r) => `<div class="card-box"><b>${esc(r.purchases?.books?.title || "Book")}</b> <span class="muted small">${esc(r.purchases?.currency || "")} ${Number(r.purchases?.amount_charged || 0).toLocaleString()} · ${fdate(r.created_at)}</span><br><span class="muted">${esc(r.reason || "No reason given")}</span><div class="row" style="margin-top:8px"><button class="btn sm" data-rfok="${r.id}" data-uid="${r.user_id}" data-pid="${r.purchase_id}" data-t="${esc(r.purchases?.books?.title || "your book")}">Approve and refund</button><button class="btn sm danger" data-rfno="${r.id}" data-uid="${r.user_id}" data-t="${esc(r.purchases?.books?.title || "your book")}">Decline</button></div></div>`).join("") : `<div class="empty">No refund requests.</div>`}
   <h2>Strike appeals</h2>
