@@ -1,6 +1,6 @@
 :root{
   --teal:#0f766e; --teal-d:#0b5a54; --teal-l:#e2f0ec; --ink:#14201f; --muted:#5b6b69;
-  --line:#e2e6df; --bg:#fcf9f1; --panel:#f4f7f4; --cta:#ea580c; --cta-d:#c2410c;
+  --line:#e2e6df; --bg:#fcf9f1; --panel:#f4f7f4; --cta:#0f766e; --cta-d:#0b5a54;
   --danger:#b91c1c; --ok:#15803d; --radius:14px; --side:264px;
 }
 *{box-sizing:border-box}
@@ -229,3 +229,7 @@ th{color:var(--muted);font-weight:600;font-size:.8rem;text-transform:uppercase;l
 .sk-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:14px}
 .sk-c{aspect-ratio:2/3}
 @keyframes skm{to{background-position:-200% 0}}
+
+/* BUORIN BOOKS theme extensions */
+:root{--brand-cream:#fcf9f1;--brand-teal:#0f766e}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--ink:#edf4f1;--muted:#a7b8b2;--line:#344640;--bg:#101a17;--panel:#17231f;--teal-l:#203b34;--cta:#2b9b8d;--cta-d:#20796f;--danger:#f87171;--ok:#4ade80}body{background:var(--bg);color:var(--ink)}.topbar{background:var(--bg)}.card-box,.review,.book-card,.modal{background:var(--panel);border-color:var(--line)}input,textarea,select{background:var(--panel);color:var(--ink);border-color:var(--line)}}

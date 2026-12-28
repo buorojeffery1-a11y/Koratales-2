@@ -1,5 +1,5 @@
-/* KoraTales extras: edit/delete books, audiobooks, PUBBY chat, promotions, reports, settings,
-   trending, stationery section, Google sign-in, low-data mode, PWA. */
+/* BUORIN BOOKS extras: edit/delete books, audiobooks, PUBBY chat, promotions, reports, settings,
+   trending, Google sign-in, low-data mode, PWA. */
 export function registerExtras(ctx) {
   const { sb, S, VIEWS, $, $$, esc, view, toast, busy, fn, route, requireAuth, usd, cardHTML, BOOK_COLS, errMsg, fdate, loadPdfJs, footerHTML } = ctx;
 
@@ -10,10 +10,10 @@ export function registerExtras(ctx) {
 
   /* ---------- BROWSE (books / stationery) ---------- */
   VIEWS.browse = async (_p, q) => {
-    const term = (q.get("q") || "").trim(), tag = q.get("tag"), sec = q.get("sec") === "stationery" ? "stationery" : "books";
+    const term = (q.get("q") || "").trim(), tag = q.get("tag"), sec = "books";
     const link = (o) => "#/browse?" + new URLSearchParams({ sec, ...(term ? { q: term } : {}), ...(tag ? { tag } : {}), ...o }).toString();
     view.innerHTML = `<h1>Browse</h1>
-    <div class="tabs"><a class="chip ${sec === "books" ? "on" : ""}" href="#/browse">Books</a><a class="chip ${sec === "stationery" ? "on" : ""}" href="#/browse?sec=stationery">Stationery &amp; Printables</a></div>
+    <div class="tabs"><a class="chip ${sec === "books" ? "on" : ""}" href="#/browse">Books</a></div>
     <form id="sf" class="row" style="margin-bottom:18px"><input id="sq" style="flex:1 1 220px" placeholder="Search titles and descriptions" value="${esc(term)}"><button class="btn">Search</button></form>
     <div class="tabs" id="tagbar"></div><div id="list" class="grid"></div>`;
     $("#sf").addEventListener("submit", (e) => { e.preventDefault(); location.hash = "#/browse?" + new URLSearchParams({ sec, q: $("#sq").value.trim() }).toString(); });
@@ -114,7 +114,7 @@ export function registerExtras(ctx) {
   const royalty = () => {
     const share = Number(S.settings?.author_share_pct ?? 80), v = Number($("#pu")?.value);
     const el = $("#roy"); if (!el) return;
-    el.textContent = v >= 0.99 ? `You earn about $${(v * share / 100).toFixed(2)} from each sale (${share}%). KoraTales keeps ${100 - share}%.` : `You keep ${share}% of every sale. KoraTales keeps ${100 - share}%.`;
+    el.textContent = v >= 0.99 ? `You earn about $${(v * share / 100).toFixed(2)} from each sale (${share}%). BUORIN BOOKS keeps ${100 - share}%.` : `You keep ${share}% of every sale. BUORIN BOOKS keeps ${100 - share}%.`;
   };
   function wireSteps(form, onShow) {
     const panels = $$(".step", form); let cur = 1;
@@ -145,8 +145,8 @@ export function registerExtras(ctx) {
     <form id="nb" class="card-box" style="max-width:760px">${stepsHead()}
       <section class="step" data-step="1"><h2>Book details</h2><p class="sub">Tell readers what your book is about. Every new book is checked by our team before it goes live.</p>
         <div class="field-row two"><div><label>Format</label><select id="fmt"><option value="ebook">E-book (PDF)</option><option value="audiobook">Audiobook (MP3 or M4A)</option></select></div>
-          <div><label>Section</label><select id="sec"><option value="books">Books</option><option value="stationery">Stationery &amp; Printables</option></select></div></div>
-        <p class="small muted">Planners, journals, notebooks and other low-content items belong in Stationery &amp; Printables.</p>
+          <div><label>Section</label><select id="sec"><option value="books">Books</option></select></div></div>
+        
         <label>Title</label><input id="t" required maxlength="200">
         <label>Subtitle (optional)</label><input id="st" maxlength="200">
         <label>Description</label><textarea id="d" maxlength="4000" rows="6"></textarea>
@@ -273,7 +273,7 @@ export function registerExtras(ctx) {
     view.innerHTML = `<div class="page-head"><h1>Edit title</h1><a class="btn ghost sm" href="#/author">Back to Bookshelf</a></div>${b.review_note ? `<div class="note" style="margin-bottom:14px"><b>Reviewer note:</b> ${esc(b.review_note)}</div>` : ""}
     <form id="eb" class="card-box" style="max-width:760px">${stepsHead()}
       <section class="step" data-step="1"><h2>Book details</h2><p class="sub">Tell readers what your book is about.</p>
-        <label>Section</label><select id="sec"><option value="books" ${b.section === "books" ? "selected" : ""}>Books</option><option value="stationery" ${b.section === "stationery" ? "selected" : ""}>Stationery &amp; Printables</option></select>
+        <label>Section</label><select id="sec"><option value="books" ${b.section === "books" ? "selected" : ""}>Books</option></select>
         <label>Title</label><input id="t" required maxlength="200" value="${esc(b.title)}">
         <label>Subtitle</label><input id="st" maxlength="200" value="${esc(b.subtitle)}">
         <label>Description</label><textarea id="d" maxlength="4000" rows="6">${esc(b.description)}</textarea>
@@ -386,7 +386,7 @@ export function registerExtras(ctx) {
     if (!requireAuth()) return;
     const paid = S.paidReader || S.author?.plan === "paid";
     if (!paid) {
-      view.innerHTML = `<h1>PUBBY</h1><div class="card-box"><p>PUBBY is KoraTales' AI helper for paid members. Authors get help with descriptions, titles and marketing. Readers get reading help.</p><a class="btn" href="#/plans">See plans</a></div>`;
+      view.innerHTML = `<h1>PUBBY</h1><div class="card-box"><p>PUBBY is BUORIN BOOKS' AI helper for paid members. Authors get help with descriptions, titles and marketing. Readers get reading help.</p><a class="btn" href="#/plans">See plans</a></div>`;
       return;
     }
     const msgs = [];
