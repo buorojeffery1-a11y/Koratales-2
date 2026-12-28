@@ -241,7 +241,7 @@ window.addEventListener("unhandledrejection", (e) => logError(e.reason?.message 
 
 /* New Google users choose reader or author once, right after their first login */
 function renderTypeChoice() {
-  view.innerHTML = `<div style="max-width:520px;margin:20px auto"><h1>Welcome to KoraTales</h1><p class="muted">One quick question. This decides what your account can do, and it can't be changed later.</p>
+  view.innerHTML = `<div style="max-width:520px;margin:20px auto"><h1>Welcome to BUORIN BOOKS</h1><p class="muted">One quick question. This decides what your account can do, and it can't be changed later.</p>
     <div class="pick">
       <button class="pick-card" data-type="reader" style="text-align:left;font:inherit;cursor:pointer"><b>I'm a reader</b><span>Browse, buy and read e-books and audiobooks.</span><em>Continue as a reader</em></button>
       <button class="pick-card author" data-type="author" style="text-align:left;font:inherit;cursor:pointer"><b>I'm an author</b><span>Publish and sell your books, keep 80% of every sale. You can also buy and read books.</span><em>Continue as an author</em></button>
@@ -266,7 +266,7 @@ async function route() {
   const q = new URLSearchParams(qs || "");
   const p = path.split("/").filter(Boolean);
   closeNav();
-  document.title = "KoraTales: Every Book Has a Melody";
+  document.title = "BUORIN BOOKS: Every Book Has a Melody";
   view.innerHTML = `<div class="loading">Loading…</div>`;
   renderChrome();
   try {
@@ -305,7 +305,7 @@ VIEWS.home = async () => {
   view.innerHTML = `
   <section class="hero">
     <h1>Every Book Has a Melody</h1>
-    <p>Describe the kind of book you're in the mood for and we'll find it on KoraTales.</p>
+    <p>Describe the kind of book you're in the mood for and we'll find it on BUORIN BOOKS.</p>
     <form id="finder" class="finder">
       <input id="fq" list="recent" placeholder="e.g. a slow burn romance about starting over" maxlength="300" autocomplete="off" aria-label="Describe a book">
       <datalist id="recent">${recent.map((r) => `<option value="${esc(r)}">`).join("")}</datalist>
@@ -409,7 +409,7 @@ VIEWS.book = async ([id]) => {
   const canRead = owns || (S.paidReader && b.status === "approved") || mine;
   const avg = reviews?.length ? (reviews.reduce((s, r) => s + r.rating, 0) / reviews.length).toFixed(1) : null;
 
-  document.title = `${b.title} | KoraTales`;
+  document.title = `${b.title} | BUORIN BOOKS`;
   view.innerHTML = `
   <div class="book-top">
     <div class="cover">${u ? `<img src="${esc(u)}" alt="Cover of ${esc(b.title)}">` : esc(b.title)}</div>
@@ -487,7 +487,7 @@ VIEWS.login = async (_p, q) => {
   const acctType = q.get("as") === "author" ? "author" : q.get("as") === "reader" ? "reader" : null;
   const refQ = ref ? "&ref=" + encodeURIComponent(ref) : "";
   if (mode === "signup" && !acctType) {
-    view.innerHTML = `<div style="max-width:520px;margin:20px auto"><h1>Join KoraTales</h1><p class="muted">Choose how you will use KoraTales. This decides what your account can do, so pick the one that fits you.</p>
+    view.innerHTML = `<div style="max-width:520px;margin:20px auto"><h1>Join BUORIN BOOKS</h1><p class="muted">Choose how you will use BUORIN BOOKS. This decides what your account can do, so pick the one that fits you.</p>
       <div class="pick">
         <a class="pick-card" href="#/login?mode=signup&as=reader${refQ}"><b>I'm a reader</b><span>Browse, buy and read e-books and audiobooks. Subscribe to Reader Plus to read more.</span><em>Create a reader account</em></a>
         <a class="pick-card author" href="#/login?mode=signup&as=author${refQ}"><b>I'm an author</b><span>Publish and sell your books, keep 80% of every sale and get paid weekly. You can also buy and read other authors' books.</span><em>Create an author account</em></a>
@@ -586,7 +586,7 @@ VIEWS.plans = async () => {
   const apNote = shownInOther() ? `Shown in ${ccyInfo()[2]} for reference. You are charged $${apUsd.toFixed(2)} in US dollars.` : "";
   const showReader = S.mode !== "author", showAuthor = S.mode === "author" || !S.user;
   const readerCards = `<div class="card-box"><h2>Free reader</h2><p class="price">Free</p><ul><li>Buy any book you like</li><li>Free samples</li><li>${s.bookfinder_daily_free || 3} Book-Finder searches a day</li></ul></div>
-    <div class="card-box"><h2>Reader Plus</h2><p class="price">${rp}<span class="muted small"> /month</span></p>${rpNote ? `<div class="small muted">${rpNote}</div>` : ""}<ul><li>Read any book on KoraTales</li><li>Buy a book to own it</li><li>${s.bookfinder_daily_paid || 20} Book-Finder searches a day</li><li>PUBBY AI assistant</li></ul>${S.paidReader ? `<span class="badge ok">Active</span>` : `<button class="btn" data-plan="reader_plus">Subscribe</button>`}</div>`;
+    <div class="card-box"><h2>Reader Plus</h2><p class="price">${rp}<span class="muted small"> /month</span></p>${rpNote ? `<div class="small muted">${rpNote}</div>` : ""}<ul><li>Read any book on BUORIN BOOKS</li><li>Buy a book to own it</li><li>${s.bookfinder_daily_paid || 20} Book-Finder searches a day</li><li>PUBBY AI assistant</li></ul>${S.paidReader ? `<span class="badge ok">Active</span>` : `<button class="btn" data-plan="reader_plus">Subscribe</button>`}</div>`;
   const authorCards = `<div class="card-box"><h2>Free author</h2><p class="price">Free</p><ul><li>Publish e-books and audiobooks</li><li>Keep 80% of every sale</li><li>Weekly payouts</li></ul></div>
     <div class="card-box"><h2>Paid Author</h2><p class="price">${ap}<span class="muted small"> /month</span></p>${apNote ? `<div class="small muted">${apNote}</div>` : ""}<ul><li>Free promotion (Home and Trending)</li><li>PUBBY AI assistant</li><li>Same 80% royalty as free authors</li></ul>${S.admin || S.profile?.account_type === "author" || !S.user ? `<button class="btn" data-plan="paid_author">Subscribe</button>` : ""}</div>`;
   view.innerHTML = `<h1>${S.mode === "author" ? "Author plans" : "Plans"}</h1><p class="muted">Start free. Upgrade when you want more.</p>
@@ -731,7 +731,7 @@ async function bookPage(id) {
 VIEWS.author = async ([sub, bid]) => {
   if (!requireAuth()) return;
   if (!S.author) {
-    view.innerHTML = `<h1>${S.mode === "author" ? "Set up your author profile" : "Become an author"}</h1><p class="muted">Publish your books on KoraTales and keep 80% of every sale. Authors are paid weekly.</p>
+    view.innerHTML = `<h1>${S.mode === "author" ? "Set up your author profile" : "Become an author"}</h1><p class="muted">Publish your books on BUORIN BOOKS and keep 80% of every sale. Authors are paid weekly.</p>
     <form id="apf" class="card-box" style="max-width:520px"><label>Pen name</label><input id="pen" required maxlength="80"><label>Short bio</label><textarea id="bio" maxlength="800"></textarea>
     <p class="small muted">By continuing you agree to the <a href="#/legal/authors">Author Agreement</a>. Authors who break the rules get up to three strikes.</p><button class="btn">Create author profile</button></form>`;
     $("#apf").addEventListener("submit", (e) => {
@@ -796,7 +796,7 @@ VIEWS.author = async ([sub, bid]) => {
   </div>
   <div class="tabpane" data-pane="account" hidden>
   <div class="card-box" id="payout-box"><h3>Payout and tax details</h3>
-    <p class="small muted">Used only to pay you and for tax records. Only you and KoraTales admins can see this.</p>
+    <p class="small muted">Used only to pay you and for tax records. Only you and BUORIN BOOKS admins can see this.</p>
     <form id="bank">
       <h4 style="margin:6px 0">Bank account</h4>
       <div class="field-row two"><div><label>Bank name</label>${bankField}</div><div><label>Account number</label><input id="bx" required inputmode="numeric" value="${esc(pa.account_number)}"></div></div>
@@ -804,7 +804,7 @@ VIEWS.author = async ([sub, bid]) => {
       <h4 style="margin:16px 0 6px">Tax information</h4>
       <div class="field-row two"><div><label>Full legal name</label><input id="tn" required maxlength="150" value="${esc(pa.legal_name)}"></div><div><label>Country of tax residence</label><input id="tc" required maxlength="60" value="${esc(pa.tax_country || (COUNTRIES.find((c) => c[0] === S.profile?.country)?.[1] ?? ""))}"></div></div>
       <div class="field-row two"><div><label>I am earning as</label><select id="tt"><option value="individual" ${pa.tax_type !== "business" ? "selected" : ""}>An individual</option><option value="business" ${pa.tax_type === "business" ? "selected" : ""}>A registered business</option></select></div><div><label>Tax ID / TIN (if you have one)</label><input id="ti" maxlength="40" value="${esc(pa.tax_id)}"></div></div>
-      <label class="check" style="display:flex;gap:8px;align-items:flex-start;margin-top:10px"><input type="checkbox" id="tk" ${pa.tax_confirmed_at ? "checked" : ""} style="width:auto;margin-top:3px"><span class="small">I confirm these details are true. I understand I am responsible for any tax on my earnings, and KoraTales may ask me for more information.</span></label>
+      <label class="check" style="display:flex;gap:8px;align-items:flex-start;margin-top:10px"><input type="checkbox" id="tk" ${pa.tax_confirmed_at ? "checked" : ""} style="width:auto;margin-top:3px"><span class="small">I confirm these details are true. I understand I am responsible for any tax on my earnings, and BUORIN BOOKS may ask me for more information.</span></label>
       <div style="margin-top:12px"><button class="btn">Save payout and tax details</button></div>
     </form>
   </div>
@@ -884,7 +884,7 @@ VIEWS.admin = async () => {
     ? `<div class="note" style="margin-bottom:16px"><b>Needs your attention</b><br>${todo.map(([n, t]) => `${n} ${t}`).join(" · ")}</div>`
     : `<div class="note" style="margin-bottom:16px;background:var(--teal-l);border-color:var(--line);color:var(--ink)"><b>All clear.</b> Nothing is waiting for you.</div>`;
   view.innerHTML = `<div class="page-head"><h1>Admin</h1></div>${todoHTML}
-  <div class="stats">${tile(st.total_users ?? 0, "Users")}${tile(st.total_authors ?? 0, "Authors")}${tile(st.paid_readers ?? 0, "Paid readers")}${tile(st.paid_authors ?? 0, "Paid authors")}${tile(st.books_approved ?? 0, "Live books")}${tile(st.books_in_review ?? 0, "In review")}${tile(st.sales_count ?? 0, "Sales")}${tile(usd(st.gross_sales_usd), "Gross sales")}${tile(usd(st.platform_share_usd), "KoraTales 20%")}${tile(usd(st.owed_to_authors_usd), "Owed to authors")}${tile(usd(st.pending_withdrawals_usd), "Pending payouts")}${tile(st.open_reports ?? 0, "Open reports")}</div>
+  <div class="stats">${tile(st.total_users ?? 0, "Users")}${tile(st.total_authors ?? 0, "Authors")}${tile(st.paid_readers ?? 0, "Paid readers")}${tile(st.paid_authors ?? 0, "Paid authors")}${tile(st.books_approved ?? 0, "Live books")}${tile(st.books_in_review ?? 0, "In review")}${tile(st.sales_count ?? 0, "Sales")}${tile(usd(st.gross_sales_usd), "Gross sales")}${tile(usd(st.platform_share_usd), "BUORIN BOOKS 20%")}${tile(usd(st.owed_to_authors_usd), "Owed to authors")}${tile(usd(st.pending_withdrawals_usd), "Pending payouts")}${tile(st.open_reports ?? 0, "Open reports")}</div>
   <h2>Books waiting for review</h2>
   ${(review.data || []).length ? (review.data).map((b) => `<div class="card-box"><div class="row spread"><div><b>${esc(b.title)}</b> <span class="muted small">by ${esc(b.author_profiles?.pen_name)} · ${usd(b.price_usd)} · ${b.page_count} pages</span><div class="small">${(b.book_tags || []).map((t) => `<span class="badge">${esc(t.tags?.name)}</span>`).join(" ")}</div></div>
   <div class="row"><button class="btn sm ghost" data-open="${b.id}" data-author="${b.author_id}">Open file</button><button class="btn sm" data-ok="${b.id}" data-uid="${b.author_id}" data-title="${esc(b.title)}">Approve</button><button class="btn sm danger" data-no="${b.id}" data-uid="${b.author_id}" data-title="${esc(b.title)}">Reject</button></div></div></div>`).join("") : `<div class="empty">Nothing to review.</div>`}
@@ -911,7 +911,7 @@ VIEWS.admin = async () => {
   const upd = async (table, vals, id) => { const { error } = await sb.from(table).update(vals).eq("id", id); if (error) throw error; };
   act("[data-ok]", "ok", async (id, b) => {
     await upd("books", { status: "approved" }, id);
-    await notify(b.dataset.uid, "Your book is live on KoraTales", `Good news! "${b.dataset.title}" has been approved and is now live on KoraTales.`);
+    await notify(b.dataset.uid, "Your book is live on BUORIN BOOKS", `Good news! "${b.dataset.title}" has been approved and is now live on BUORIN BOOKS.`);
   });
   act("[data-no]", "no", async (id, b) => {
     const note = prompt("Why is this book rejected? The author will see this."); if (!note) throw new Error("A reason is required.");
@@ -920,7 +920,7 @@ VIEWS.admin = async () => {
   });
   act("[data-paid]", "paid", async (id, b) => {
     await upd("withdrawals", { status: "paid" }, id);
-    await notify(b.dataset.uid, "Your KoraTales payout has been sent", `We have sent your withdrawal of $${Number(b.dataset.amt).toFixed(2)}. It should reach your bank account shortly.`);
+    await notify(b.dataset.uid, "Your BUORIN BOOKS payout has been sent", `We have sent your withdrawal of $${Number(b.dataset.amt).toFixed(2)}. It should reach your bank account shortly.`);
   });
   act("[data-rej]", "rej", async (id, b) => {
     const note = prompt("Reason for rejecting this withdrawal?"); if (!note) throw new Error("A reason is required.");
@@ -938,12 +938,12 @@ VIEWS.admin = async () => {
     if (error) throw error;
     const r = await fn("paystack/refund", { purchase_id: b.dataset.pid });
     if (!r.ok) toast("Marked refunded, but Paystack did not return the money: " + (r.data?.error || "error") + ". Refund it in the Paystack dashboard.", "err");
-    await notify(b.dataset.uid, "Your KoraTales refund was approved", `Your refund for "${b.dataset.t}" was approved. The money goes back to your original payment method; banks can take a few days.`);
+    await notify(b.dataset.uid, "Your BUORIN BOOKS refund was approved", `Your refund for "${b.dataset.t}" was approved. The money goes back to your original payment method; banks can take a few days.`);
   });
   act("[data-rfno]", "rfno", async (id, b) => {
     const { error } = await sb.rpc("process_refund", { _request: id, _approve: false });
     if (error) throw error;
-    await notify(b.dataset.uid, "Your KoraTales refund request", `We could not approve the refund for "${b.dataset.t}". Please read our Refund Policy or reply to this email if you think this is a mistake.`);
+    await notify(b.dataset.uid, "Your BUORIN BOOKS refund request", `We could not approve the refund for "${b.dataset.t}". Please read our Refund Policy or reply to this email if you think this is a mistake.`);
   });
   act("[data-acc]", "acc", async (id, b) => {
     await upd("strikes", { appeal_status: "accepted" }, id);
@@ -961,7 +961,7 @@ VIEWS.admin = async () => {
     if (error) throw error;
     const msg = { 1: "This is a warning. Your account stays active.", 2: "Your author account has been deactivated. You can appeal this strike from your author dashboard.", 3: "Your author account has been permanently banned." }[n];
     toast(`Strike ${n} issued.`, "ok");
-    await notify(aid, `KoraTales strike ${n} of 3`, `We found a problem with your author account.\n\nReason: ${reason}\n\n${msg}\n\nPlease read the Author Agreement on KoraTales.`);
+    await notify(aid, `BUORIN BOOKS strike ${n} of 3`, `We found a problem with your author account.\n\nReason: ${reason}\n\n${msg}\n\nPlease read the Author Agreement on BUORIN BOOKS.`);
   });
   $$("[data-open]", view).forEach((b) => (b.onclick = async () => {
     let bucket = "manuscripts";
@@ -981,11 +981,11 @@ VIEWS.admin = async () => {
 
 /* LEGAL (placeholders until the lawyer signs the real text) */
 const LEGAL = {
-  terms: ["Terms of Use", "KoraTales is a platform where authors publish and readers buy or read books. Prices are shown in naira for Nigeria and US dollars elsewhere. Authors keep 80% of each sale. No refunds are given after 3 days."],
+  terms: ["Terms of Use", "BUORIN BOOKS is a platform where authors publish and readers buy or read books. Prices are shown in naira for Nigeria and US dollars elsewhere. Authors keep 80% of each sale. No refunds are given after 3 days."],
   privacy: ["Privacy Policy", "We collect the details you give us (name, email, country, payment and bank details) to run your account and pay authors. Card payments are handled by Paystack. We do not sell your data."],
   authors: ["Author Agreement", "You must own the rights to the books you upload. Unedited AI-generated or copied work is not allowed. Rule breaks lead to up to three strikes: (1) a warning, (2) account deactivation with the right to appeal, (3) a permanent ban if you offend again after an appeal. Authors are paid weekly."],
   refunds: ["Refund Policy", "You can ask for a refund within 3 days of buying a book. After 3 days, purchases are final."],
-  takedown: ["Takedown Policy", "If you believe a book on KoraTales infringes your rights, contact us with proof and the link to the book. We review every report."],
+  takedown: ["Takedown Policy", "If you believe a book on BUORIN BOOKS infringes your rights, contact us with proof and the link to the book. We review every report."],
 };
 VIEWS.legal = async ([slug]) => {
   const l = LEGAL[slug] || LEGAL.terms;
